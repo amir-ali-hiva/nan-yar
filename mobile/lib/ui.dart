@@ -1,0 +1,120 @@
+import 'package:flutter/material.dart';
+import 'package:shamsi_date/shamsi_date.dart';
+
+String fa(Object? text) => text
+    .toString()
+    .replaceAllMapped(RegExp('[0-9]'), (m) => '۰۱۲۳۴۵۶۷۸۹'[int.parse(m[0]!)]);
+
+String money(int price) {
+  final value = price
+      .toString()
+      .replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]}٬');
+  return '${fa(value)} تومان';
+}
+
+String when(String stamp) {
+  final t = DateTime.parse(stamp).toUtc().add(const Duration(minutes: 210));
+  final j = Jalali.fromDateTime(t);
+  return fa(
+      '${j.day} ${j.formatter.mN}  ·  ${t.hour.toString().padLeft(2, "0")}:${t.minute.toString().padLeft(2, "0")}');
+}
+
+const labels = {
+  'reserved': 'رزرو شده',
+  'pending': 'منتظر فروشنده',
+  'preparing': 'در حال آماده‌سازی',
+  'accepted': 'پذیرفته شده',
+  'ready': 'آماده دریافت',
+  'cancelled': 'لغو شده',
+  'completed': 'تحویل شد',
+  'expired': 'منقضی شده',
+  'arrived': 'حضور تأیید شد',
+  'rejected': 'رد شده',
+  'unresolved': 'نیازمند بررسی',
+  'accept': 'پذیرش',
+  'reject': 'رد سفارش',
+  'prepare': 'شروع آماده‌سازی',
+  'deliver': 'تأیید تحویل',
+  'checkin': 'ثبت حضور',
+  'complete': 'تحویل نان',
+  'cancel': 'لغو',
+  'move': 'تغییر نوبت'
+};
+const sellerActions = {
+  'reserved': ['checkin'],
+  'arrived': ['complete'],
+  'pending': ['accept', 'reject'],
+  'accepted': ['prepare'],
+  'preparing': ['ready'],
+  'ready': ['deliver']
+};
+
+class ServiceBanner extends StatelessWidget {
+  const ServiceBanner(
+      {super.key,
+      required this.market,
+      required this.active,
+      required this.onTap});
+  final bool market, active;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final ink = active ? const Color(0xffFFF5E2) : const Color(0xff603813);
+    return Expanded(
+        child: Material(
+            color: active ? const Color(0xff703812) : const Color(0xffF7DBA3),
+            borderRadius: BorderRadius.circular(22),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+                onTap: onTap,
+                child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(children: [
+                            Icon(
+                                market
+                                    ? Icons.storefront_outlined
+                                    : Icons.calendar_month_outlined,
+                                color: ink,
+                                size: 30),
+                            const Spacer(),
+                            if (active)
+                              Icon(Icons.check_circle, color: ink, size: 18)
+                          ]),
+                          const SizedBox(height: 16),
+                          Text(market ? 'خرید نان' : 'نوبت نان',
+                              style: TextStyle(
+                                  color: ink,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 19)),
+                          Text(market ? 'آزاد و خانگی' : 'دولتی',
+                              style: TextStyle(color: ink))
+                        ])))));
+  }
+}
+
+Future<String?> ask(BuildContext context, String title,
+    {String hint = '', bool numeric = true, String initial = ''}) async {
+  String value = initial;
+  return showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+              title: Text(title),
+              content: TextFormField(
+                  initialValue: initial,
+                  autofocus: true,
+                  onChanged: (s) => value = s,
+                  keyboardType:
+                      numeric ? TextInputType.number : TextInputType.text,
+                  decoration: InputDecoration(helperText: hint)),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(c),
+                    child: const Text("انصراف")),
+                FilledButton(
+                    onPressed: () => Navigator.pop(c, value.trim()),
+                    child: const Text("تأیید"))
+              ]));
+}
