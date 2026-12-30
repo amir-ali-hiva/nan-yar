@@ -17,7 +17,7 @@ No vendor commitments, real customer enrollment or rollout follow from technical
 
 ## P0 — Restore verifiability and protect current commitments
 
-P0 is in progress. Keep the environment synthetic until privacy and provider gates pass.
+P0 is in progress. Active queues, scoped detail and history navigation have landed. Retry reconciliation remains open. Keep the environment synthetic until privacy and provider gates pass.
 
 | Work and audit IDs | Responsible team | Exit evidence |
 |---|---|---|

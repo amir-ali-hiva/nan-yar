@@ -303,3 +303,48 @@ class WorkflowTests(APITestCase):
         arrived = self.change(order, "checkin", code=order["code"]).data
         self.assertEqual(arrived["state"], "arrived")
         self.assertEqual(self.change(arrived, "complete").data["state"], "completed")
+
+    def test_active_feed_and_detail(self):
+        order = self.post().data
+        Purchase.objects.bulk_create(
+            [
+                Purchase(
+                    customer=self.customer,
+                    business=self.shop,
+                    state="completed",
+                    request_id=uuid4(),
+                    total=10,
+                )
+                for _ in range(101)
+            ]
+        )
+        url = "/api/v1/purchases"
+        detail = f"{url}/{order['id']}"
+        for user, path in [(self.customer, url), (self.owner, "/api/v1/seller")]:
+            self.client.force_authenticate(user)
+
+            def page(suffix):
+                data = self.client.get(path + suffix).data
+                return data if user == self.customer else data[0]["purchases"]
+
+            rows = page("")
+            self.assertEqual(len(rows), 101)
+            self.assertEqual(rows[-1]["id"], order["id"])
+            self.assertEqual(len(page("?before=" + str(rows[-2]["id"]))), 1)
+            self.assertEqual(self.client.get(detail).status_code, 200)
+        self.member.active = False
+        self.member.save()
+        self.assertEqual(self.client.get(detail).status_code, 404)
+
+    def test_catalog_query_budget(self):
+        from django.test.utils import CaptureQueriesContext
+        from django.db import connection
+
+        for n in (0, 9):
+            Business.objects.bulk_create(
+                [Business(name=str(i), kind="home", approved=True) for i in range(n)]
+            )
+            with CaptureQueriesContext(connection) as queries:
+                result = self.client.get("/api/v1/catalog")
+            self.assertEqual(len(result.data), n + 1)
+            self.assertLessEqual(len(queries), 9)

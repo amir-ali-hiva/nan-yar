@@ -4,7 +4,8 @@ from datetime import timedelta
 from statistics import mean
 
 from django.db import transaction
-from django.db.models import Avg
+from django.db.models import Avg, F, Window
+from django.db.models.functions import RowNumber
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers as s
@@ -16,40 +17,55 @@ from .models import ModerationTerm, Purchase, Review, ReviewRevision
 from .workflow import require
 
 
-def summary(shop):
-    qs = Review.objects.filter(purchase__business=shop, withdrawn=False, invalid=False)
-    results = {}
+def summaries(shops):
+    result = {shop.pk: {"comments": []} for shop in shops}
+    qs = Review.objects.filter(
+        purchase__business_id__in=result.keys(), withdrawn=False, invalid=False
+    )
     for metric in ("quality", "service"):
-        rows = (
+        users = defaultdict(lambda: defaultdict(list))
+        for row in (
             qs.filter(product__isnull=metric == "service")
-            .values("purchase__customer_id", "purchase_id")
+            .values("purchase__business_id", "purchase__customer_id", "purchase_id")
             .annotate(score=Avg("stars"))
-        )
-        users = defaultdict(list)
-        count = 0
-        for row in rows:
-            users[row["purchase__customer_id"]].append(row["score"])
-            count += 1
-        results[metric] = {
-            "count": count,
-            "average": round(mean(mean(group) for group in users.values()), 2)
-            if len(users) >= 5
-            else None,
-        }
-    results["comments"] = [
-        dict(
-            name=r.display_name or "کاربر نان‌یار",
-            item=r.product.name if r.product_id else "خدمات",
-            text=r.text,
-            stars=r.stars,
-            edited=bool(r.revisions),
-        )
-        for r in qs.filter(published=True)
+        ):
+            users[row["purchase__business_id"]][row["purchase__customer_id"]].append(
+                row["score"]
+            )
+        for pk, data in result.items():
+            group = users[pk]
+            data[metric] = dict(
+                count=sum(map(len, group.values())),
+                average=round(mean(mean(v) for v in group.values()), 2)
+                if len(group) >= 5
+                else None,
+            )
+    comments = (
+        qs.filter(published=True)
         .exclude(text="")
-        .select_related("product")
-        .order_by("-updated")[:10]
-    ]
-    return results
+        .select_related("product", "purchase")
+        .annotate(
+            position=Window(
+                expression=RowNumber(),
+                partition_by=[F("purchase__business_id")],
+                order_by=[F("updated").desc(), F("pk").desc()],
+            )
+        )
+        .filter(position__lte=10)
+        .order_by("-updated", "-pk")
+    )
+    for r in comments:
+        result[r.purchase.business_id]["comments"].append(
+            dict(
+                name=r.display_name or "کاربر نان‌یار",
+                item=r.product.name if r.product_id else "خدمات",
+                text=r.text,
+                stars=r.stars,
+                edited=bool(r.revisions),
+                updated=r.updated,
+            )
+        )
+    return result
 
 
 class Evaluation(s.Serializer):

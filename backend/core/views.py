@@ -1,6 +1,8 @@
 from datetime import timedelta
 
-from django.db.models import Q, Sum
+from django.db.models import Q, Prefetch
+from django.shortcuts import get_object_or_404
+from .models import Product, Batch, Window
 from django.utils import timezone
 from rest_framework import serializers as s
 from rest_framework.permissions import AllowAny
@@ -9,7 +11,7 @@ from rest_framework.views import APIView
 
 from .models import AddressAccess, BookingPolicy, Business, Membership, Purchase
 from .payments import receipt_view
-from .reviews import summary
+from .reviews import summaries
 from .workflow import checkout, code, transition
 
 
@@ -54,19 +56,33 @@ class Catalog(APIView):
         now = timezone.now()
         policy = BookingPolicy.current()
         result = []
-        for shop in Business.objects.filter(approved=True, paused=False).order_by(
-            "name"
-        ):
-            eligible = Q(
-                batches__baked__lte=now,
-                batches__fresh_until__gt=now + timedelta(minutes=shop.response_minutes),
+        shops = list(
+            Business.objects.filter(approved=True, paused=False)
+            .order_by("name", "pk")
+            .prefetch_related(
+                "zones",
+                Prefetch(
+                    "products",
+                    queryset=Product.objects.filter(active=True).prefetch_related(
+                        Prefetch(
+                            "batches",
+                            queryset=Batch.objects.filter(
+                                baked__lte=now, fresh_until__gt=now, available__gt=0
+                            ),
+                        )
+                    ),
+                ),
+                Prefetch(
+                    "windows",
+                    queryset=Window.objects.filter(start__gte=now).order_by("start"),
+                ),
             )
-            products = shop.products.filter(active=True).annotate(
-                stock=Sum("batches__available", filter=eligible, default=0)
-            )
-            slots = shop.windows.filter(
-                start__gte=now + timedelta(minutes=shop.lead_minutes)
-            ).order_by("start")
+        )
+        ratings = summaries(shops)
+        for shop in shops:
+            cutoff = now + timedelta(minutes=shop.response_minutes)
+            start = now + timedelta(minutes=shop.lead_minutes)
+            slots = shop.windows.all()
             result.append(
                 dict(
                     id=shop.id,
@@ -75,19 +91,26 @@ class Catalog(APIView):
                     area=shop.area,
                     kind=shop.kind,
                     per_order=policy.per_order,
-                    zones=list(shop.zones.values("area", "fee")),
-                    ratings=summary(shop),
-                    products=list(
-                        products.values(
-                            "id",
-                            "name",
-                            "price",
-                            "description",
-                            "ingredients",
-                            "stock",
-                            "units",
+                    response_minutes=shop.response_minutes,
+                    lead_minutes=shop.lead_minutes,
+                    zones=[dict(area=z.area, fee=z.fee) for z in shop.zones.all()],
+                    ratings=ratings[shop.pk],
+                    products=[
+                        dict(
+                            id=p.pk,
+                            name=p.name,
+                            price=p.price,
+                            description=p.description,
+                            ingredients=p.ingredients,
+                            units=p.units,
+                            stock=sum(
+                                b.available
+                                for b in p.batches.all()
+                                if b.fresh_until > cutoff
+                            ),
                         )
-                    ),
+                        for p in shop.products.all()
+                    ],
                     windows=[
                         dict(
                             id=w.pk,
@@ -96,11 +119,43 @@ class Catalog(APIView):
                             remaining=w.capacity - w.used,
                         )
                         for w in slots
-                        if w.capacity > w.used
+                        if w.capacity > w.used and w.start >= start
                     ],
                 )
             )
         return Response(result)
+
+
+CLOSED = ("completed", "cancelled", "expired", "rejected")
+
+
+def purchases():
+    return Purchase.objects.select_related(
+        "business", "customer", "window", "receipt__dispute"
+    ).prefetch_related("lines", "reviews")
+
+
+def feed(items, request):
+    closed = items.filter(state__in=CLOSED).order_by("-pk")
+    if "before" in request.query_params:
+        before = s.IntegerField(min_value=1).run_validation(
+            request.query_params["before"]
+        )
+        return closed.filter(pk__lt=before)[:100]
+    return items.filter(
+        ~Q(state__in=CLOSED) | Q(pk__in=closed.values("pk")[:100])
+    ).order_by("-pk")
+
+
+class PurchaseDetail(APIView):
+    def get(self, request, pk):
+        allowed = Q(customer=request.user) | Q(
+            business__approved=True,
+            business__members__active=True,
+            business__members__user=request.user,
+        )
+        item = get_object_or_404(purchases().filter(allowed).distinct(), pk=pk)
+        return Response(show(item, request.user))
 
 
 def show(item, user):
@@ -117,21 +172,31 @@ def show(item, user):
         total=item.total,
         area=item.area,
         fee=item.fee,
-        items=list(item.lines.values("product_id", "name", "price", "quantity")),
+        closed=item.state in CLOSED,
+        items=[
+            dict(
+                product_id=l.product_id, name=l.name, price=l.price, quantity=l.quantity
+            )
+            for l in item.lines.all()
+        ],
     )
     if customer and item.state == "completed":
-        result["reviews"] = list(
-            item.reviews.values(
-                "id",
-                "product_id",
-                "stars",
-                "text",
-                "display_name",
-                "published",
-                "withdrawn",
-                "revisions",
-            )
-        )
+        result["reviews"] = [
+            {
+                key: getattr(r, key)
+                for key in (
+                    "id",
+                    "product_id",
+                    "stars",
+                    "text",
+                    "display_name",
+                    "published",
+                    "withdrawn",
+                    "revisions",
+                )
+            }
+            for r in item.reviews.all()
+        ]
     if item.window_id is None and hasattr(item, "receipt"):
         result["receipt"] = receipt_view(item.receipt)
     if item.destination and item.state in (
@@ -209,12 +274,8 @@ class Cart(APIView):
 
 class Purchases(APIView):
     def get(self, request):
-        items = (
-            Purchase.objects.filter(customer=request.user)
-            .select_related("business", "window")
-            .order_by("-pk")
-        )
-        return Response([show(item, request.user) for item in items[:100]])
+        items = feed(purchases().filter(customer=request.user), request)
+        return Response([show(item, request.user) for item in items])
 
     def post(self, request):
         data = CheckoutInput(data=request.data)
@@ -241,7 +302,8 @@ class Dashboard(APIView):
             user=request.user, active=True, business__approved=True
         ).select_related("business"):
             items = (
-                Purchase.objects.filter(business=m.business)
+                purchases()
+                .filter(business=m.business)
                 .exclude(customer=request.user)
                 .select_related("business", "window")
             )
@@ -259,7 +321,7 @@ class Dashboard(APIView):
                     name=m.business.name,
                     role=m.role,
                     purchases=[
-                        show(item, request.user) for item in items.order_by("-pk")[:100]
+                        show(item, request.user) for item in feed(items, request)
                     ],
                 )
             )

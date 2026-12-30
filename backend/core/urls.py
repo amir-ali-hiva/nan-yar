@@ -11,6 +11,7 @@ urlpatterns = [
     path("addresses", seller.Addresses.as_view()),
     path("catalog", views.Catalog.as_view()),
     path("cart", views.Cart.as_view()),
+    path("purchases/<int:pk>", views.PurchaseDetail.as_view()),
     path("purchases", views.Purchases.as_view()),
     path("purchases/<int:pk>/actions", views.Action.as_view()),
     path("purchases/<int:pk>/reviews", Evaluate.as_view()),

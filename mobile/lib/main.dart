@@ -510,6 +510,27 @@ class _HomeState extends State<Home> {
             ])));
   }
 
+  Widget older(List rows, {Json? business}) {
+    final closed = rows.where((row) => row['closed'] == true);
+    if (closed.isEmpty || closed.length % 100 != 0) {
+      return const SizedBox.shrink();
+    }
+    return TextButton(
+        onPressed: busy ? null : () => run(() async {
+          final cursor = closed.last['id'];
+          final path = business == null ? 'purchases' : 'seller';
+          final page = await api.call('$path?before=$cursor') as List;
+          final List more = business == null ? page :
+              page.firstWhere((b) => b['business'] == business['business'])['purchases'];
+          if (more.isEmpty && mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('به پایان تاریخچه رسیدید.')));
+          }
+          rows.addAll(more.cast<Json>());
+        }),
+        child: const Text('نمایش سوابق قدیمی‌تر'));
+  }
+
   List<Widget> body() {
     if (tab == 0) {
       final results = shops.where((s) =>
@@ -554,7 +575,8 @@ class _HomeState extends State<Home> {
       return [
         if (rows.isEmpty)
           Text(tab == 1 ? 'هنوز نوبتی ندارید.' : 'هنوز سفارشی ندارید.'),
-        for (final x in rows) purchase(x)
+        for (final x in rows) purchase(x),
+        older(history)
       ];
     }
     return [
@@ -641,7 +663,8 @@ class _HomeState extends State<Home> {
                         await load();
                       }))),
         if (business['purchases'].isEmpty) const Text('درخواستی ثبت نشده است.'),
-        for (final row in business['purchases']) purchase(row, seller: true)
+        for (final row in business['purchases']) purchase(row, seller: true),
+        older(business['purchases'], business: business)
       ],
       OutlinedButton(
           onPressed: busy

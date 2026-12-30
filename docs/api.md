@@ -19,7 +19,8 @@ Use JSON under /api/v1 without trailing slashes. All routes except catalog and a
 | POST seller/{id}/batches | product, available and minutes of remaining freshness for a fresh batch baked now. |
 | POST seller/{id}/windows | start, minutes and capacity. |
 | GET notifications | The last 50 visible account events. |
-| GET purchases | Latest 100 personal orders and reservations. |
+| GET purchases | All active or unresolved purchases plus the latest 100 closed records, newest first. Use ?before=ID with the oldest closed ID for the next history page. The same rule applies per business on GET seller. |
+| GET purchases/{id} | Customer or active approved business member, with role-specific masking. |
 | POST purchases | Submit a UUID request_id, business ID, total and items. Each item contains product and quantity. Include window ID only for a subsidized reservation. Repeat the same request ID and payload to recover an existing result. |
 | POST purchases/{id}/actions | Supply current version and action. Include window for move or code for checkin and deliver. |
 | POST purchases/{id}/courier | After dispatch an owner or manager supplies phone and estimated route minutes since dispatch. Share the returned private URL with that courier. A new URL revokes the old one. |
