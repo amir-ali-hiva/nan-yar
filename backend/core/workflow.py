@@ -17,7 +17,9 @@ from .models import (
     BookingPolicy,
     Business,
     CartLine,
+    CourierGrant,
     Event,
+    HandoverCase,
     Line,
     Membership,
     Notice,
@@ -244,6 +246,8 @@ def finish(item, actor, state, action=None):
     if item.state != state:
         item.failures = 0
         item.blocked_until = None
+    if state in ("completed", "cancelled", "unconfirmed"):
+        CourierGrant.objects.filter(purchase=item, revoked=False).update(revoked=True)
     item.state = state
     item.version += 1
     item.save()
@@ -256,6 +260,22 @@ def expire(item):
         release(item)
         return finish(item, None, "expired")
     return finish(item, None, "unresolved")
+
+
+def unconfirmed(item, reason, actor=None, courier=None):
+    require(
+        (item.state == "ready" and not item.destination) or item.state == "dispatched",
+        "امکان ثبت این گزارش نیست",
+    )
+    require(
+        reason and not item.cancel_requested_at,
+        "علت الزامی است و درخواست لغو نباید باز باشد",
+    )
+    flag_quality(item, timezone.now())
+    HandoverCase.objects.create(
+        purchase=item, reporter=actor, courier=courier, reason=reason
+    )
+    return finish(item, actor, "unconfirmed")
 
 
 def flag_quality(item, now):
@@ -310,6 +330,22 @@ def transition(user, pk, data):
     if timeout_cancel(item, now):
         return item
     require(data["version"] == item.version, "وضعیت تغییر کرده است")
+    if (
+        customer
+        and state == "unconfirmed"
+        and action in ("confirm_delivery", "dispute_delivery")
+    ):
+        case = HandoverCase.objects.select_for_update().get(purchase=item)
+        if action == "confirm_delivery":
+            case.resolved = now
+            case.save()
+            return finish(item, user, "completed")
+        case.escalated = case.escalated or now
+        case.disputed = now
+        case.save()
+        return finish(item, user, "disputed_delivery")
+    if not customer and action == "unconfirmed":
+        return unconfirmed(item, data.get("reason"), actor=user)
     if customer and action == "cancel" and state in ("accepted", "preparing", "ready"):
         if item.original_cutoff and now < item.original_cutoff:
             return cancel_accepted(item, user)

@@ -337,8 +337,8 @@ class WorkflowTests(APITestCase):
         self.assertEqual(self.client.get(detail).status_code, 404)
 
     def test_catalog_query_budget(self):
-        from django.test.utils import CaptureQueriesContext
         from django.db import connection
+        from django.test.utils import CaptureQueriesContext
 
         for n in (0, 9):
             Business.objects.bulk_create(
@@ -462,3 +462,70 @@ class WorkflowTests(APITestCase):
         )
         self.assertEqual(result.data["preserved"], [self.p.pk])
         self.assertEqual(self.client.get(path).data[0]["quantity"], 2)
+
+    def test_delivery_without_code(self):
+        from .models import HandoverCase
+
+        order = self.post().data
+        self.client.force_authenticate(self.owner)
+        for action in ("accept", "prepare", "ready"):
+            order = self.change(order, action).data
+        self.assertEqual(self.change(order, "unconfirmed").status_code, 409)
+        order = self.change(order, "unconfirmed", reason="No phone").data
+        self.assertEqual(order["state"], "unconfirmed")
+        self.assertEqual(self.change(order, "confirm_delivery").status_code, 409)
+        self.client.force_authenticate(self.customer)
+        note = self.client.get("/api/v1/notifications").data[0]
+        self.assertIsNone(note["viewed_at"])
+
+        def viewed():
+            return self.client.post(
+                "/api/v1/notifications", {"id": note["id"]}, format="json"
+            ).data["viewed_at"]
+
+        self.assertEqual(viewed(), viewed())
+        HandoverCase.objects.update(opened=self.now - timedelta(hours=25))
+        call_command("expire")
+        self.assertIsNotNone(HandoverCase.objects.get().escalated)
+        self.assertEqual(Purchase.objects.get().state, "unconfirmed")
+        self.assertEqual(
+            self.change(order, "dispute_delivery").data["state"], "disputed_delivery"
+        )
+        self.assertIsNotNone(HandoverCase.objects.get().disputed)
+
+    def test_customer_confirms_without_payment(self):
+        order = self.post().data
+        self.client.force_authenticate(self.owner)
+        for action in ("accept", "prepare", "ready"):
+            order = self.change(order, action).data
+        order = self.change(order, "unconfirmed", reason="Phone unavailable").data
+        self.client.force_authenticate(self.customer)
+        done = self.change(order, "confirm_delivery").data
+        self.assertEqual(done["state"], "completed")
+        self.assertNotIn("receipt", done)
+
+    def test_external_report_revokes_destination(self):
+        from django.test import Client
+        from urllib.parse import urlsplit
+        from .models import HandoverCase
+
+        row = self.post().data
+        self.client.force_authenticate(self.owner)
+        Purchase.objects.update(state="ready", area="A", destination="Door17")
+        row = self.change(row, "dispatch").data
+        result = self.client.post(
+            f"/api/v1/purchases/{row['id']}/courier",
+            {"phone": "09000000066", "minutes": 30},
+            format="json",
+        )
+        path = urlsplit(result.data["url"]).path
+        browser = Client()
+        otp = browser.post(path, {"action": "send"}).context["local_code"]
+        browser.post(path, {"action": "verify", "otp": otp})
+        self.assertContains(browser.get(path), "Door17")
+        result = browser.post(
+            path, {"action": "unconfirmed", "reason": "Phone unavailable"}
+        )
+        self.assertNotContains(result, "Door17")
+        self.assertEqual(browser.get(path).status_code, 404)
+        self.assertIsNotNone(HandoverCase.objects.get().courier_id)

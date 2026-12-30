@@ -1,6 +1,14 @@
 from datetime import timedelta
 
-from core.models import Challenge, Event, Notice, Purchase, Session, StockReview
+from core.models import (
+    Challenge,
+    Event,
+    HandoverCase,
+    Notice,
+    Purchase,
+    Session,
+    StockReview,
+)
 from core.workflow import expire, flag_quality, timeout_cancel
 from django.core.management.base import BaseCommand
 from django.db import transaction
@@ -57,5 +65,18 @@ class Command(BaseCommand):
                     )
                     review.reminded = True
                     review.save(update_fields=["reminded"])
+        for pk in (
+            HandoverCase.objects.filter(
+                escalated=None, resolved=None, opened__lte=now - timedelta(hours=24)
+            )
+            .values_list("purchase_id", flat=True)
+            .iterator()
+        ):
+            with transaction.atomic():
+                item = Purchase.objects.select_for_update().get(pk=pk)
+                if HandoverCase.objects.filter(
+                    purchase=item, resolved=None, escalated=None
+                ).update(escalated=now):
+                    Event.objects.create(purchase=item, action="handover_escalated")
         Challenge.objects.filter(sent__lte=now - timedelta(minutes=2)).delete()
         Session.objects.filter(expires__lte=now).delete()

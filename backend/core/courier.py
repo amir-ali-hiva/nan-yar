@@ -22,7 +22,14 @@ from .models import (
     Purchase,
     Receipt,
 )
-from .workflow import Conflict, finish, flag_quality, require, verify_handover
+from .workflow import (
+    Conflict,
+    finish,
+    flag_quality,
+    require,
+    unconfirmed,
+    verify_handover,
+)
 
 
 class Issue(APIView):
@@ -88,7 +95,9 @@ def page(request, secret):
     method = request.POST.get("action", "view")
     CourierActivity.objects.create(
         grant=grant,
-        action=method if method in ("send", "verify", "deliver") else "view",
+        action=method
+        if method in ("send", "verify", "deliver", "unconfirmed")
+        else "view",
     )
     context = {"seconds": max(0, int((grant.expires - now).total_seconds()))}
     if method == "send" and not verified:
@@ -126,6 +135,13 @@ def page(request, secret):
     if verified:
         has_receipt = hasattr(order, "receipt")
         context.update(order=order, paid=has_receipt)
+        if method == "unconfirmed":
+            reason = request.POST.get("reason", "").strip()
+            if not reason or len(reason) > 500:
+                return HttpResponse(status=400)
+            unconfirmed(order, reason, courier=grant)
+            request.session.pop("verified_grant", None)
+            return render(request, "core/courier.html", {"reported": True})
         if method == "deliver":
             payment = request.POST.get("method", "")
             if payment and payment not in dict(Receipt.METHODS):

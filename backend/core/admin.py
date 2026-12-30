@@ -13,6 +13,7 @@ from .models import (
     CourierActivity,
     Dispute,
     Event,
+    HandoverCase,
     Line,
     Membership,
     ModerationTerm,
@@ -180,3 +181,64 @@ class MembershipAdmin(admin.ModelAdmin):
         return (
             obj is None or (obj.active and obj.role != "owner")
         ) and super().has_change_permission(request, obj)
+
+
+@admin.register(HandoverCase, site=site)
+class HandoverAdmin(History):
+    list_display = (
+        "purchase",
+        "opened",
+        "escalated",
+        "disputed",
+        "resolved",
+        "reporter",
+        "courier",
+    )
+    list_filter = ("escalated", "resolved", "disputed")
+    readonly_fields = (
+        "purchase",
+        "opened",
+        "escalated",
+        "reporter",
+        "courier",
+        "reason",
+        "resolved",
+        "reviewer",
+        "disputed",
+    )
+    actions = ["delivered", "failed"]
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.has_perm("core.change_handovercase") and (
+            not obj or bool(obj.escalated and not obj.resolved)
+        )
+
+    def resolve(self, request, queryset, state):
+        from django.db import transaction
+
+        from .workflow import finish
+
+        for pk in queryset.values_list("purchase_id", flat=True):
+            with transaction.atomic():
+                item = Purchase.objects.select_for_update().get(pk=pk)
+                case = HandoverCase.objects.select_for_update().get(purchase=item)
+                if not case.escalated or case.resolved or not case.decision.strip():
+                    self.message_user(
+                        request,
+                        "ابتدا علت تصمیم را برای پرونده ارجاع‌شده ثبت کنید",
+                        level="warning",
+                    )
+                    continue
+                case.reviewer = request.user
+                case.resolved = timezone.now()
+                case.save()
+                finish(item, request.user, state)
+                self.log_change(request, case, state)
+
+    @admin.action(permissions=["change"], description="تأیید تحویل پس از بررسی")
+    def delivered(self, request, queryset):
+        self.resolve(request, queryset, "completed")
+
+    @admin.action(permissions=["change"], description="تأیید عدم تحویل پس از بررسی")
+    def failed(self, request, queryset):
+        self.resolve(request, queryset, "not_delivered")

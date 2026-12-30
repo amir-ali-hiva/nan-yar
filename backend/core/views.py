@@ -41,6 +41,9 @@ class ActionInput(s.Serializer):
     action = s.ChoiceField(
         choices=[
             "cancel",
+            "unconfirmed",
+            "confirm_delivery",
+            "dispute_delivery",
             "approve_cancel",
             "deny_cancel",
             "move",
@@ -55,6 +58,7 @@ class ActionInput(s.Serializer):
         ]
     )
     version = s.IntegerField(min_value=0)
+    reason = s.CharField(required=False, max_length=500)
     code = s.CharField(required=False, max_length=6)
     window = s.IntegerField(required=False, min_value=1)
 
@@ -136,12 +140,17 @@ class Catalog(APIView):
         return Response(result)
 
 
-CLOSED = ("completed", "cancelled", "expired", "rejected")
+CLOSED = ("completed", "cancelled", "expired", "rejected", "not_delivered")
 
 
 def purchases():
     return Purchase.objects.select_related(
-        "business", "customer", "window", "receipt__dispute", "stock_review"
+        "business",
+        "customer",
+        "window",
+        "receipt__dispute",
+        "stock_review",
+        "handover_case",
     ).prefetch_related("lines", "reviews")
 
 
@@ -201,6 +210,8 @@ def show(item, user):
             for l in item.lines.all()
         ],
     )
+    if item.state in ("unconfirmed", "disputed_delivery"):
+        result["escalated"] = bool(item.handover_case.escalated)
     if customer and item.state == "completed":
         result["reviews"] = [
             {
@@ -259,6 +270,7 @@ class Cart(APIView):
     def post(self, request):
         from django.contrib.auth.models import User
         from django.db import transaction
+
         from .models import CartLine
 
         data = ItemInput(

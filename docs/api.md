@@ -18,7 +18,7 @@ Use JSON under /api/v1 without trailing slashes. All routes except catalog and a
 | POST seller/{id}/products | name, price, ingredients, description, units, active. Include id for partial update. |
 | POST seller/{id}/batches | product, available and minutes of remaining freshness for a fresh batch baked now. |
 | POST seller/{id}/windows | start, minutes and capacity. |
-| GET notifications | The last 50 visible account events. |
+| GET or POST notifications | GET returns the last 50 visible account events. POST id records the first explicit view, scoped to the recipient. |
 | GET purchases | All active or unresolved purchases plus the latest 100 closed records, newest first. Use ?before=ID with the oldest closed ID for the next history page. The same rule applies per business on GET seller. |
 | GET purchases/{id} | Customer or active approved business member, with role-specific masking. |
 | POST purchases | Submit a UUID request_id, business ID, total and items. Each item contains product and quantity. Include window ID only for a subsidized reservation. Repeat the same request ID and payload to recover an existing result. |
@@ -33,5 +33,7 @@ Use JSON under /api/v1 without trailing slashes. All routes except catalog and a
 Reservation states follow reserved → arrived → completed through checkin and complete. A customer can move or cancel a reserved booking. An expired window without check-in becomes unresolved. No automatic penalty is issued.
 
 Pickup orders follow pending → accepted → preparing → ready → completed through accept, prepare, ready and deliver. For delivery, include address ID in checkout and include the quoted fee in total. The seller must dispatch a ready order before delivery. Only the owner and manager can see the exact destination during active fulfillment. Customers can cancel pending orders. For ready-made orders the response deadline also defines the initial scheduled start. Until free_until a customer can cancel accepted, preparing or ready orders. Later cancel requests set cancel_requested until approve_cancel, deny_cancel or timeout. Sellers POST purchases/{id}/reconcile with lines containing line, returned and wasted counts after accepted cancellation. Only fresh quantities can return to stock. quality_issue flags a missed freshness limit. Read the returned state even on HTTP 200 when a deadline has passed. Sellers can reject them. Pending orders expire at the seller response deadline. These transitions cover the current implementation only.
+
+After actual handover without a usable code, a seller can submit unconfirmed with a reason from pickup ready or delivery dispatched. The courier form can report the same outcome. This closes destination access. Customers use confirm_delivery or dispute_delivery. Unanswered cases escalate after 24 hours via expire. A staff reviewer must record a decision before resolving an escalated case. Payments remain separate.
 
 A stale version, invalid transition or shortage returns 409. Refresh before retrying. Validation failures return 400, invalid sessions 401 and disallowed access 403 or 404.

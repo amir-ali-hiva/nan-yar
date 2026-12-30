@@ -402,7 +402,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       'version': order['version'],
       'action': action
     };
+    if (action == 'unconfirmed') {
+      final reason = await ask(context, 'علت تحویل بدون کد',
+          numeric: false, hint: 'این گزارش دسترسی به مقصد را پایان می‌دهد.');
+      if (reason == null || reason.isEmpty) return;
+      data['reason'] = reason;
+    }
     if (['deliver', 'checkin'].contains(action)) {
+      if (!mounted) return;
       final code = await handoverCode(context);
       if (code == null) return;
       data['code'] = latin(code);
@@ -427,7 +434,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if (next == null) return;
       data['window'] = next;
     }
-    if (['cancel', 'reject', 'complete'].contains(action)) {
+    if ([
+      'cancel',
+      'reject',
+      'complete',
+      'confirm_delivery',
+      'dispute_delivery',
+      'approve_cancel',
+      'deny_cancel'
+    ].contains(action)) {
       if (!mounted) return;
       final ok = await showDialog<bool>(
           context: context,
@@ -531,11 +546,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             ? (state == 'ready' && row['area'] != ''
                 ? ['dispatch']
                 : sellerActions[state] ?? <String>[])
-            : state == 'reserved'
-                ? ['move', 'cancel']
-                : ['pending', 'accepted', 'preparing', 'ready'].contains(state)
-                    ? ['cancel']
-                    : <String>[];
+            : state == 'unconfirmed'
+                ? ['confirm_delivery', 'dispute_delivery']
+                : state == 'reserved'
+                    ? ['move', 'cancel']
+                    : ['pending', 'accepted', 'preparing', 'ready']
+                            .contains(state)
+                        ? ['cancel']
+                        : <String>[];
     return Card(
         child: Padding(
             padding: const EdgeInsets.all(16),
@@ -588,7 +606,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                             }))),
               if (row['window'] == null &&
                   (row['receipt'] != null ||
-                      ['completed', 'ready', 'dispatched'].contains(state)))
+                      [
+                        'completed',
+                        'ready',
+                        'dispatched',
+                        'unconfirmed',
+                        'disputed_delivery'
+                      ].contains(state)))
                 PaymentPanel(
                     row: row,
                     seller: seller,
@@ -820,7 +844,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                             final notes =
                                 await api.call("notifications") as List;
                             if (!context.mounted) return;
-                            await showDialog<void>(
+                            final seen = await showDialog<int>(
                                 context: context,
                                 builder: (c) => SimpleDialog(
                                         title: const Text('اعلان‌ها'),
@@ -830,11 +854,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                                 title: Text('اعلانی ندارید.')),
                                           for (final n in notes)
                                             ListTile(
+                                                onTap: () =>
+                                                    Navigator.pop(c, n['id']),
+                                                trailing: n['viewed_at'] == null
+                                                    ? const Icon(Icons
+                                                        .mark_email_unread_outlined)
+                                                    : null,
                                                 title: Text(
                                                     '${n["shop"]} • ${fa(n["number"])}'),
                                                 subtitle: Text(
                                                     '${labels[n["action"]] ?? "به‌روزرسانی"} • ${when(n["created"])}'))
                                         ]));
+                            if (seen != null)
+                              await api.call('notifications', {'id': seen});
                           })),
             IconButton(
                 tooltip: 'به‌روزرسانی',

@@ -32,6 +32,11 @@ const labels = {
   'stock_reminder': 'موجودی سفارش لغوشده را بررسی کنید',
   'late_cancel': 'لغو دیرهنگام',
   'moved': 'زمان نوبت تغییر کرد',
+  'unconfirmed': 'گزارش تحویل بدون کد',
+  'confirm_delivery': 'تأیید دریافت سفارش',
+  'dispute_delivery': 'اعتراض به تحویل',
+  'disputed_delivery': 'اعتراض تحویل در حال بررسی',
+  'not_delivered': 'عدم تحویل تأیید شد',
   'dispatch': 'ثبت ارسال',
   'dispatched': 'در مسیر',
   'collect': 'ثبت دریافت وجه',
@@ -58,13 +63,13 @@ const labels = {
   'move': 'تغییر نوبت'
 };
 const sellerActions = {
-  'dispatched': ['deliver'],
+  'dispatched': ['deliver', 'unconfirmed'],
   'reserved': ['checkin'],
   'arrived': ['complete'],
   'pending': ['accept', 'reject'],
   'accepted': ['prepare'],
   'preparing': ['ready'],
-  'ready': ['deliver']
+  'ready': ['deliver', 'unconfirmed']
 };
 
 class ServiceBanner extends StatelessWidget {

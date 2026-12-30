@@ -108,9 +108,10 @@ class Operations(APITestCase):
         self.assertContains(self.client.get("/admin/"), "فروشندگان فعال")
 
     def test_real_admin_forms_and_protected_records(self):
-        from django_otp.oath import totp
         from django.test import Client
-        from .models import Purchase, Receipt, Review, Dispute
+        from django_otp.oath import totp
+
+        from .models import Dispute, Purchase, Receipt, Review
 
         password = str(uuid4())
         admin = User.objects.create_superuser("operator-admin", password=password)

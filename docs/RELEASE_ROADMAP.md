@@ -17,7 +17,7 @@ No vendor commitments, real customer enrollment or rollout follow from technical
 
 ## P0 — Restore verifiability and protect current commitments
 
-P0 is in progress. Active queues, scoped detail and history navigation have landed. Pickup snapshots, late quality alerts, cancellation and stock review have regression coverage. Mobile retry recovery has a restart test. Scheduling and device qualification remain open. Keep the environment synthetic until privacy and provider gates pass.
+P0 is in progress. Active queues, scoped detail and history navigation have landed. Pickup snapshots, late quality alerts, cancellation and stock review have regression coverage. Mobile retry recovery has a restart test. Scheduling and device qualification remain open. Independent work on notification evidence and unconfirmed handover is tracked under 1.1 and 1.4. Keep the environment synthetic until privacy and provider gates pass.
 
 | Work and audit IDs | Responsible team | Exit evidence |
 |---|---|---|

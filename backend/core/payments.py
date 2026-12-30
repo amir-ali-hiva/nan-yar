@@ -55,7 +55,14 @@ class Payments(APIView):
             ):
                 raise PermissionDenied()
             require(
-                item.state in ("ready", "dispatched", "completed"),
+                item.state
+                in (
+                    "ready",
+                    "dispatched",
+                    "completed",
+                    "unconfirmed",
+                    "disputed_delivery",
+                ),
                 "هنوز امکان ثبت وجه نیست",
             )
             require(not hasattr(item, "receipt"), "رسید قبلاً ثبت شده است")

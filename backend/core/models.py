@@ -238,6 +238,7 @@ class Notice(m.Model):
     user = m.ForeignKey(User, m.CASCADE)
     event = m.ForeignKey(Event, m.PROTECT)
     read = m.BooleanField(default=False)
+    viewed_at = m.DateTimeField(null=True, editable=False)
     created = m.DateTimeField(auto_now_add=True)
 
 
@@ -321,3 +322,27 @@ class CourierActivity(m.Model):
     grant = m.ForeignKey(CourierGrant, m.PROTECT)
     at = m.DateTimeField(auto_now_add=True)
     action = m.CharField(max_length=24)
+
+
+class HandoverCase(m.Model):
+    purchase = m.OneToOneField(Purchase, m.PROTECT, related_name="handover_case")
+    reporter = m.ForeignKey(User, m.PROTECT, null=True, related_name="+")
+    courier = m.ForeignKey(CourierGrant, m.PROTECT, null=True)
+    reason = m.CharField(max_length=500)
+    opened = m.DateTimeField(auto_now_add=True)
+    escalated = m.DateTimeField(null=True)
+    disputed = m.DateTimeField(null=True)
+    resolved = m.DateTimeField(null=True)
+    decision = m.CharField(max_length=500, blank=True)
+    reviewer = m.ForeignKey(User, m.PROTECT, null=True, related_name="+")
+
+    class Meta:
+        constraints = [
+            m.CheckConstraint(
+                condition=(
+                    Q(reporter__isnull=False, courier__isnull=True)
+                    | Q(reporter__isnull=True, courier__isnull=False)
+                ),
+                name="handover_reporter",
+            )
+        ]

@@ -176,7 +176,16 @@ class Addresses(APIView):
 
 
 class Inbox(APIView):
-    def get(self, request):
+    def post(self, request):
+        pk = s.IntegerField(min_value=1).run_validation(request.data.get("id"))
+        note = get_object_or_404(self.visible(request), pk=pk)
+        Notice.objects.filter(pk=note.pk, viewed_at=None).update(
+            read=True, viewed_at=timezone.now()
+        )
+        note.refresh_from_db()
+        return Response({"viewed_at": note.viewed_at})
+
+    def visible(self, request):
         notes = (
             Notice.objects.filter(user=request.user)
             .filter(
@@ -187,12 +196,17 @@ class Inbox(APIView):
                 )
             )
             .distinct()
-            .order_by("-pk")[:50]
+            .order_by("-pk")
         )
+        return notes
+
+    def get(self, request):
+        notes = self.visible(request)[:50]
         return Response(
             [
                 {
                     "id": n.pk,
+                    "viewed_at": n.viewed_at,
                     "action": n.event.action,
                     "number": n.event.purchase_id,
                     "shop": n.event.purchase.business.name,
@@ -212,7 +226,7 @@ class StockDecision(s.Serializer):
 class Reconcile(APIView):
     @transaction.atomic
     def post(self, request, pk):
-        from .models import Purchase, StockReview, Event
+        from .models import Event, Purchase, StockReview
 
         item = get_object_or_404(
             Purchase.objects.select_for_update().exclude(customer=request.user),
