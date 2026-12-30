@@ -32,7 +32,6 @@ from .models import (
     StockReview,
     Window,
     Work,
-    Zone,
 )
 
 
@@ -283,16 +282,19 @@ def checkout(user, data):
         address = get_object_or_404(
             Address.objects.select_for_update(), user=user, pk=data["address"]
         )
-        require(address.city == business.city, "خارج از محدوده ارسال")
-        zone = (
-            Zone.objects.select_for_update()
-            .filter(business=business, area=address.area)
-            .first()
-        )
-        require(zone, "خارج از محدوده ارسال")
-        area, destination, fee = address.area, address.details, zone.fee
-        transport = zone.transport_minutes
+        from .location import quote
+
+        coverage = quote(business, address)
+        require(coverage, "خارج از محدوده ارسال")
+        fee, transport, distance_km = coverage
+        area, destination = address.area, address.details
         total += fee
+    else:
+        require(
+            business.pickup_enabled and not business.pickup_suspended,
+            "دریافت حضوری غیرفعال است",
+        )
+    delivery = "address" in data
     require(total == data["total"], "مبلغ تغییر کرده است")
     now = timezone.now()
     slot = None
@@ -349,6 +351,11 @@ def checkout(user, data):
         total=total,
         area=area,
         destination=destination,
+        destination_point=[address.latitude, address.longitude]
+        if delivery and address.latitude is not None
+        else [],
+        distance_km=distance_km if delivery else None,
+        instructions=address.instructions if delivery else "",
         fee=fee,
         request_id=data["request_id"],
         fingerprint=fingerprint,
@@ -553,6 +560,38 @@ def transition(user, pk, data):
             action in ("prepare", "ready", "start_work", "end_work"),
             "اصلاح سفارش در انتظار پاسخ مشتری است",
         )
+    if not item.destination and state in ("accepted", "preparing", "ready"):
+        if not customer and action == "change_pickup":
+            require(
+                shop.kind == "home"
+                and not shop.pickup_suspended
+                and shop.pickup_enabled,
+                "تغییر نشانی ممکن نیست",
+            )
+            require(
+                shop.members.filter(
+                    user=user, role__in=["owner", "manager"], active=True
+                ).exists(),
+                "دسترسی ندارید",
+            )
+            proposed = shop.separate_pickup or shop.pickup
+            require(
+                proposed
+                and proposed != item.agreed_pickup
+                and not item.proposed_pickup,
+                "نشانی جدید لازم است",
+            )
+            item.proposed_pickup = proposed
+            return finish(item, user, state, action)
+        if customer and action in ("accept_pickup", "decline_pickup"):
+            require(
+                item.proposed_pickup and not shop.pickup_suspended,
+                "درخواست تغییر یافت نشد",
+            )
+            if action == "accept_pickup":
+                item.agreed_pickup = item.proposed_pickup
+            item.proposed_pickup = ""
+            return finish(item, user, state, action)
     if state == "arrived" and not customer and action == "shortfall":
         return shortfall(item, user, data)
     if state == "unresolved" and not customer and action == "report_absence":
@@ -674,7 +713,11 @@ def transition(user, pk, data):
     if action == "complete":
         item.lines.update(delivered=F("quantity"))
     if action == "accept" and not item.destination:
-        item.agreed_pickup = shop.pickup
+        require(
+            shop.pickup_enabled and not shop.pickup_suspended,
+            "دریافت حضوری غیرفعال است",
+        )
+        item.agreed_pickup = shop.separate_pickup or shop.pickup
     if not item.window_id and action in (
         "accept",
         "prepare",

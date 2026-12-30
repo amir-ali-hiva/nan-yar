@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import identity, payments, seller, views
+from .location import DeliveryQuotes
 from .ownership import Ownership
 from .reviews import Complaints, Evaluate, Feedback
 from .staff import Staff
@@ -16,6 +17,7 @@ urlpatterns = [
     path("catalog", views.Catalog.as_view()),
     path("cart", views.Cart.as_view()),
     path("purchases/<int:pk>", views.PurchaseDetail.as_view()),
+    path("delivery-quotes/<int:pk>", DeliveryQuotes.as_view()),
     path("quote", views.Quote.as_view()),
     path("purchases", views.Purchases.as_view()),
     path("purchases/<int:pk>/reconcile", seller.Reconcile.as_view()),

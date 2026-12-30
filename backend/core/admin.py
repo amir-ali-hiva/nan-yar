@@ -85,6 +85,14 @@ site.register(TOTPDevice)
 @admin.register(Business, site=site)
 class BusinessAdmin(admin.ModelAdmin):
     readonly_fields = (
+        "visibility",
+        "separate_pickup",
+        "pickup_enabled",
+        "pickup_suspended",
+        "latitude",
+        "longitude",
+        "distance_bands",
+        "province",
         "kind",
         "city",
         "area",
@@ -118,7 +126,15 @@ class History(admin.ModelAdmin):
 
 @admin.register(Purchase, site=site)
 class PurchaseAdmin(History):
-    exclude = ("destination", "agreed_pickup", "fingerprint", "request_id")
+    exclude = (
+        "destination_point",
+        "instructions",
+        "proposed_pickup",
+        "destination",
+        "agreed_pickup",
+        "fingerprint",
+        "request_id",
+    )
     list_display = ("id", "business", "customer", "created", "state", "total")
     list_filter = ("state", "business")
 

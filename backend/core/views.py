@@ -50,6 +50,9 @@ class ActionInput(s.Serializer):
             "cancel",
             "amend",
             "accept_change",
+            "change_pickup",
+            "accept_pickup",
+            "decline_pickup",
             "reject_change",
             "report_absence",
             "appeal",
@@ -123,7 +126,14 @@ class Catalog(APIView):
                     id=shop.id,
                     name=shop.name,
                     city=shop.city,
-                    area=shop.area,
+                    area="" if shop.visibility == "A" else shop.area,
+                    province=shop.province,
+                    pickup_enabled=shop.pickup_enabled,
+                    radius=bool(shop.distance_bands),
+                    public_address=shop.pickup if shop.visibility == "D" else "",
+                    public_point=[shop.latitude, shop.longitude]
+                    if shop.visibility == "D" and shop.latitude is not None
+                    else [],
                     kind=shop.kind,
                     per_order=policy.per_order,
                     period=shop.period,
@@ -284,6 +294,7 @@ def show(item, user):
         deadline=item.deadline,
         total=item.total,
         area=item.area,
+        approx_km=round(item.distance_km) if item.distance_km is not None else None,
         fee=item.fee,
         closed=item.state in CLOSED and not reconcile,
         reconcile=reconcile,
@@ -380,11 +391,20 @@ def show(item, user):
             AddressAccess.objects.create(actor=user, purchase=item)
             result["destination"] = item.destination
             result["contact"] = item.customer.username
+    if "destination" in result:
+        result.update(point=item.destination_point, instructions=item.instructions)
+    if (
+        item.proposed_pickup
+        and not item.business.pickup_suspended
+        and item.state in ("accepted", "preparing", "ready")
+    ):
+        result["proposed_pickup"] = item.proposed_pickup
     if customer and item.state in ("reserved", "ready", "dispatched"):
         result["code"] = code(item)
     if (
         customer
         and not item.destination
+        and not item.business.pickup_suspended
         and item.state in ("accepted", "preparing", "ready")
     ):
         result["pickup"] = item.agreed_pickup
@@ -565,6 +585,24 @@ class Dashboard(APIView):
                     if m.business.kind == "subsidized"
                     else [],
                     membership=m.pk,
+                    coverage=dict(
+                        province=m.business.province,
+                        latitude=m.business.latitude,
+                        longitude=m.business.longitude,
+                        bands=m.business.distance_bands,
+                    )
+                    if m.role != "operator"
+                    else None,
+                    privacy=dict(
+                        visibility=m.business.visibility,
+                        pickup=m.business.pickup,
+                        city=m.business.city,
+                        area=m.business.area,
+                        pickup_enabled=m.business.pickup_enabled,
+                        separate_pickup=m.business.separate_pickup,
+                    )
+                    if m.role == "owner" and m.business.kind == "home"
+                    else None,
                     fulfillment={
                         key: getattr(m.business, key)
                         for key in (

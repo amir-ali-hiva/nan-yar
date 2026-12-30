@@ -95,6 +95,44 @@ class Manage(APIView):
             role__in=["owner", "manager"],
         )
         now = timezone.now()
+        if action == "coverage" and shop.kind != "subsidized":
+            from .location import Coverage
+
+            form = Coverage(data=request.data)
+            form.is_valid(raise_exception=True)
+            data = form.validated_data
+            require(
+                shop.visibility != "D" or request.data.get("confirm") is True,
+                "تغییر موقعیت عمومی نیازمند تأیید است",
+            )
+            shop.province = data["province"]
+            shop.latitude, shop.longitude = data["latitude"], data["longitude"]
+            shop.distance_bands = data["bands"]
+            shop.save()
+            return Response({"ok": True})
+        if action == "privacy" and shop.kind == "home":
+            from .location import Visibility
+
+            get_object_or_404(
+                Membership, user=request.user, active=True, business=shop, role="owner"
+            )
+            form = Visibility(data=request.data)
+            form.is_valid(raise_exception=True)
+            data = form.validated_data
+            shop.pickup_suspended = data["emergency"]
+            shop.pickup_enabled = data["pickup_enabled"] and not shop.pickup_suspended
+            shop.visibility = "A" if shop.pickup_suspended else data["visibility"]
+            shop.separate_pickup = data["separate_pickup"]
+            require(
+                not (
+                    shop.visibility in ("A", "B")
+                    and shop.pickup_enabled
+                    and shop.separate_pickup == shop.pickup
+                ),
+                "نشانی مجزا لازم است",
+            )
+            shop.save()
+            return Response({"ok": True})
         if action == "production" and shop.kind != "subsidized":
             from .production import create_slot
 
@@ -238,7 +276,22 @@ class Manage(APIView):
 class AddressInput(s.ModelSerializer):
     class Meta:
         model = Address
-        fields = ["id", "city", "area", "details"]
+        fields = [
+            "id",
+            "city",
+            "area",
+            "details",
+            "latitude",
+            "longitude",
+            "province",
+            "instructions",
+        ]
+
+    def validate(self, data):
+        from .location import coordinates
+
+        coordinates(data)
+        return data
 
 
 class Addresses(APIView):

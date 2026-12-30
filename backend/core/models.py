@@ -95,6 +95,16 @@ class Session(m.Model):
 
 
 class Business(m.Model):
+    visibility = m.CharField(
+        max_length=1, default="C", choices=[(v, v) for v in "ABCD"]
+    )
+    separate_pickup = m.CharField(max_length=300, blank=True)
+    pickup_enabled = m.BooleanField(default=True)
+    pickup_suspended = m.BooleanField(default=False)
+    province = m.CharField(max_length=60, blank=True)
+    latitude = m.FloatField(null=True, blank=True)
+    longitude = m.FloatField(null=True, blank=True)
+    distance_bands = m.JSONField(default=list, blank=True)
     period = m.PositiveIntegerField(default=1, editable=False)
     TYPES = [("subsidized", "دولتی"), ("bakery", "آزاد"), ("home", "خانگی")]
     name = m.CharField(max_length=100)
@@ -241,6 +251,10 @@ class Batch(m.Model):
 
 
 class Address(m.Model):
+    province = m.CharField(max_length=60, blank=True)
+    latitude = m.FloatField(null=True, blank=True)
+    longitude = m.FloatField(null=True, blank=True)
+    instructions = m.CharField(max_length=300, blank=True)
     user = m.ForeignKey(User, m.CASCADE)
     city = m.CharField(max_length=60)
     area = m.CharField(max_length=80)
@@ -286,6 +300,10 @@ class Purchase(m.Model):
     )
     promised_at = m.DateTimeField(null=True)
     transport_minutes = m.PositiveSmallIntegerField(default=0)
+    destination_point = m.JSONField(default=list)
+    instructions = m.CharField(max_length=300, blank=True)
+    distance_km = m.FloatField(null=True)
+    proposed_pickup = m.CharField(max_length=300, blank=True)
     agreed_pickup = m.CharField(max_length=300, blank=True)
     quality_flagged_at = m.DateTimeField(null=True)
     cancel_requested_at = m.DateTimeField(null=True)
