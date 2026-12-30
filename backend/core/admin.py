@@ -7,11 +7,14 @@ from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from .models import (
     AddressAccess,
+    Adjustment,
+    AdjustmentDispute,
     AttendanceCase,
     Batch,
     BookingPolicy,
     BreadType,
     Business,
+    Correction,
     CourierActivity,
     Dispute,
     Entitlement,
@@ -24,6 +27,7 @@ from .models import (
     Product,
     Purchase,
     Receipt,
+    Refund,
     Review,
     ReviewRevision,
     Shortfall,
@@ -307,3 +311,53 @@ class AttendanceAdmin(History):
     @admin.action(permissions=["change"], description="تأیید غیبت")
     def confirm(self, request, queryset):
         self.resolve(request, queryset, False)
+
+
+site.register([Adjustment, Refund], History)
+
+
+@admin.register(AdjustmentDispute, site=site)
+class AdjustmentDisputeAdmin(DisputeAdmin):
+    readonly_fields = (
+        "adjustment",
+        "opened",
+        "reason",
+        "explanation",
+        "reviewer",
+        "resolved",
+    )
+    list_display = ("adjustment", "opened", "reviewer", "resolved")
+
+
+@admin.register(Correction, site=site)
+class CorrectionAdmin(History):
+    list_display = ("receipt", "before", "proposed", "status", "opened", "resolved")
+    list_filter = ("status",)
+    readonly_fields = tuple(
+        f.name for f in Correction._meta.fields if f.name != "decision"
+    )
+    actions = ["approve", "reject"]
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.has_perm("core.change_correction") and (
+            not obj or obj.status == "support"
+        )
+
+    def decide(self, request, queryset, approve):
+        from .payments import support_decide
+
+        for change in queryset:
+            if support_decide(change.pk, request.user, approve):
+                self.log_change(request, change, "approved" if approve else "rejected")
+            else:
+                self.message_user(
+                    request, "علت تصمیم یا ارجاع لازم است", level="warning"
+                )
+
+    @admin.action(permissions=["change"], description="تأیید اصلاح رسید")
+    def approve(self, request, queryset):
+        self.decide(request, queryset, True)
+
+    @admin.action(permissions=["change"], description="رد اصلاح رسید")
+    def reject(self, request, queryset):
+        self.decide(request, queryset, False)

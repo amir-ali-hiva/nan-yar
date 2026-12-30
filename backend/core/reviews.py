@@ -106,7 +106,8 @@ class Evaluate(APIView):
         values = data.validated_data
         product = values["product"]
         require(
-            product is None or item.lines.filter(product_id=product).exclude(delivered=0).exists(),
+            product is None
+            or item.lines.filter(product_id=product).exclude(delivered=0).exists(),
             "محصول در سفارش نیست",
         )
         review, new = Review.objects.select_for_update().get_or_create(

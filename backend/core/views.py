@@ -169,7 +169,12 @@ def purchases():
         "receipt__dispute",
         "stock_review",
         "handover_case",
-    ).prefetch_related("lines", "reviews")
+    ).prefetch_related(
+        "lines",
+        "reviews",
+        "receipt__corrections__adjustment__dispute",
+        "receipt__refunds",
+    )
 
 
 def feed(items, request):

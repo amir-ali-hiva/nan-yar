@@ -1,16 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'ui.dart';
+import 'package:uuid/uuid.dart';
 
 class PaymentPanel extends StatelessWidget {
   const PaymentPanel(
       {required this.row,
       required this.seller,
       required this.busy,
+      required this.manager,
       required this.send,
       super.key});
   final Json row;
-  final bool seller, busy;
+  final bool seller, busy, manager;
   final Future<void> Function(String, Json) send;
   static const methods = {
     'cash': 'نقدی',
@@ -43,7 +45,7 @@ class PaymentPanel extends StatelessWidget {
     await send('collect', {'method': method, 'amount': amount});
   }
 
-  Future<void> dispute(BuildContext context) async {
+  Future<void> dispute(BuildContext context, [int? adjustment]) async {
     final reason = await choice(context, 'علت اعتراض', {
       'amount': 'مغایرت مبلغ',
       'duplicate': 'پرداخت تکراری',
@@ -53,8 +55,52 @@ class PaymentPanel extends StatelessWidget {
     final details = await ask(context, 'شرح اعتراض',
         hint: 'اطلاعات بانکی را وارد نکنید', numeric: false);
     if (details != null && details.isNotEmpty)
-      await send('dispute', {'reason': reason, 'explanation': details});
+      await send(adjustment == null ? 'dispute' : 'dispute_adjustment', {
+        'reason': reason,
+        'explanation': details,
+        if (adjustment != null) 'id': adjustment
+      });
   }
+
+  Future<void> propose(BuildContext context, bool refund) async {
+    final input = await ask(
+        context, refund ? 'بازپرداخت توافق‌شده' : 'مبلغ صحیح کل رسید',
+        hint: 'تومان');
+    if (input == null || !context.mounted) return;
+    final amount = int.tryParse(latin(input));
+    if (amount == null || amount < (refund ? 1 : 0)) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('مبلغ معتبر نیست')));
+      return;
+    }
+    final reason = await ask(context, 'علت',
+        numeric: false, hint: 'اطلاعات بانکی را وارد نکنید');
+    if (reason == null || reason.isEmpty) return;
+    await send(refund ? 'refund' : 'correct', {
+      'amount': amount,
+      'reason': reason,
+      if (refund) 'request_id': const Uuid().v4()
+    });
+  }
+
+  Widget action(BuildContext context, String key, String text, int id) =>
+      TextButton(
+          onPressed: busy
+              ? null
+              : () async {
+                  final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (c) => AlertDialog(title: Text(text), actions: [
+                            TextButton(
+                                onPressed: () => Navigator.pop(c, false),
+                                child: const Text('بازگشت')),
+                            FilledButton(
+                                onPressed: () => Navigator.pop(c, true),
+                                child: const Text('تأیید'))
+                          ]));
+                  if (ok == true) await send(key, {'id': id});
+                },
+          child: Text(text));
 
   @override
   Widget build(BuildContext context) {
@@ -69,23 +115,65 @@ class PaymentPanel extends StatelessWidget {
       const Divider(),
       Text('رسید ${methods[receipt["method"]]} • ${money(receipt["amount"])}'),
       Text(when(receipt['issued'])),
+      if (receipt['corrections'].isNotEmpty)
+        Text('رسید اولیه: ${money(receipt["original"])}'),
+      for (final c in receipt['corrections']) ...[
+        Text('${money(c["before"])} ← ${money(c["amount"])} • ${c["reason"]}'),
+        Text(labels['finance_${c["status"]}'] ?? 'در انتظار بررسی'),
+        if (c['issued'] != null) Text(when(c['issued'])),
+        if ((!seller && c['status'] == 'customer') ||
+            (manager && c['status'] == 'seller'))
+          Wrap(children: [
+            action(context, 'approve_correction', 'تأیید اصلاح', c['id']),
+            action(context, 'reject_correction', 'رد اصلاح', c['id'])
+          ]),
+        if (!seller && c['adjustment'] != null && !c['disputed'])
+          TextButton(
+              onPressed: busy ? null : () => dispute(context, c['adjustment']),
+              child: const Text('اعتراض به بخش اصلاح‌شده')),
+      ],
+      for (final r in receipt['refunds']) ...[
+        Text(
+            'بازپرداخت خارج از برنامه • ${money(r["amount"])} • ${r["reason"]}'),
+        Text(labels['finance_${r["status"]}'] ?? 'در انتظار بررسی'),
+        if (manager && r['status'] == 'pending')
+          action(context, 'report_refund', 'وجه را بازگرداندم', r['id']),
+        if (!seller && r['status'] == 'reported')
+          Wrap(children: [
+            action(context, 'confirm_refund', 'وجه را دریافت کردم', r['id']),
+            action(context, 'dispute_refund', 'اعتراض به بازپرداخت', r['id'])
+          ])
+      ],
+      if (seller)
+        Wrap(children: [
+          if (!receipt['corrections'].any(
+              (c) => ['seller', 'customer', 'support'].contains(c['status'])))
+            TextButton(
+                onPressed: busy ? null : () => propose(context, false),
+                child: const Text('درخواست اصلاح رسید')),
+          if (manager)
+            TextButton(
+                onPressed: busy ? null : () => propose(context, true),
+                child: const Text('ثبت بازپرداخت توافق‌شده'))
+        ]),
       if (receipt['amount'] != row['total'])
         const Text('مبلغ با مبلغ سفارش متفاوت است'),
       if (receipt['disputed'])
         Text(receipt['resolution'] ?? 'اعتراض در انتظار بررسی')
       else ...[
         Text(receipt['confirmed']
-            ? 'تأیید شده توسط مشتری'
+            ? 'رسید اولیه تأیید شده توسط مشتری'
             : 'گزارش دریافت وجه • بدون تأیید مشتری'),
         if (!seller)
           Wrap(children: [
-            if (!receipt['confirmed'])
+            if (!receipt['confirmed'] &&
+                !receipt['corrections'].any((c)=>c['adjustment']!=null))
               TextButton(
                   onPressed: busy ? null : () => send('confirm', {}),
                   child: const Text('تأیید مبلغ')),
             TextButton(
                 onPressed: busy ? null : () => dispute(context),
-                child: const Text('اعتراض به رسید'))
+                child: const Text('اعتراض به رسید اولیه'))
           ])
       ]
     ]);

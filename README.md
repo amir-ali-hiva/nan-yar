@@ -41,6 +41,8 @@ Use a separate customer number such as `09000000009`. The bakery reservation own
 6. An owner can invite a manager or operator from the team section. Sign in with the invited synthetic number and accept in the account tab. Assign an operator from an active delivery order. Refresh the second client after any membership change.
 7. Sellers can record collection separately from delivery. Customers can confirm or contest receipts and submit service and product reviews after handover. Review text flagged by configured terms or basic contact detection awaits admin review.
 
+Receipt corrections retain the initial report. Check the original and proposed amounts before approving. An active dispute requires support review. Use the refund controls only to record an already agreed external obligation. Report repayment separately. Customer confirmation is independent. Question 127 remains open for negotiation and authority rules.
+
 ## Private administration
 
 In a private interactive terminal, use `python backend/manage.py createsuperuser` and then `python backend/manage.py enroll_admin USERNAME` with the same interpreter and settings. Scan the QR with an authenticator and verify the code. Do not copy enrollment output to logs. Use the next code to log in at http://127.0.0.1:8000/admin/. Approve demo seller applications only after checking them. The initial local booking defaults of 5 loaves per reservation, 10 daily, two reservations per day and one simultaneous reservation are configurable examples for testing.
@@ -71,4 +73,4 @@ The deployment check leaves HSTS subdomains and preloading disabled by default. 
 
 ## Release gaps
 
-Outstanding work includes photo uploads, mapped discovery and radius-based fees, ownership changes, automatic shifts and shared production scheduling, pre-orders, amendments, late cancellations, courier extensions, payment corrections and refunds, seller replies and advanced moderation, management-period ratings, moderation appeals, penalties, delivery reminders, production integrations, broader admin controls, final branding, device testing and deployment rehearsals. Do not launch the pilot from this build.
+Outstanding work includes photo uploads, mapped discovery and radius-based fees, ownership changes, automatic shifts and shared production scheduling, pre-orders, amendments, late cancellations, courier extensions, courier correction requests, financial evidence and refund escalation, seller replies and advanced moderation, management-period ratings, moderation appeals, penalties, delivery reminders, production integrations, broader admin controls, final branding, device testing and deployment rehearsals. Do not launch the pilot from this build.

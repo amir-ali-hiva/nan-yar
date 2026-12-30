@@ -69,6 +69,8 @@ Depends on 1.1–1.2. Can proceed alongside 1.3. Covers H04 H05 H10 M02–M05 an
 
 ### 1.5 Collections, corrections and external refunds
 
+Original reports, linked adjustments and external obligation tracking are available for synthetic testing. Question 127 remains open by owner choice. No negotiation or seller-response timeout has been adopted.
+
 Depends on 1.1–1.2 and delivery identities in 1.4. Resolve question 127 before finalizing refund authority. Covers H10 H11 and D119–126.
 
 - Separate courier payment recording from address access and delivery. Implement original receipt plus immutable linked adjustments under [ADR 0001](adr/0001-payment-corrections.md), versioned receipts, evidence, dispute review and seller reporting. Track refunds separately.

@@ -29,6 +29,11 @@ Use JSON under /api/v1 without trailing slashes. All routes except catalog and a
 | POST purchases/{id}/payment/collect | Seller reports amount and method (cash, pos or transfer). |
 | POST purchases/{id}/payment/confirm | Customer confirms the existing receipt. |
 | POST purchases/{id}/payment/dispute | Customer submits reason (amount, duplicate or other) and explanation. |
+| POST purchases/{id}/payment/correct | Submit proposed total amount and reason. One open request per receipt. |
+| POST purchases/{id}/payment/approve_correction or reject_correction | Supply correction id. An operator proposal goes to management. Management proposals go to the customer. Active disputes require support. |
+| POST purchases/{id}/payment/dispute_adjustment | Supply adjustment id, reason and explanation. The new deadline covers that adjustment only. |
+| POST purchases/{id}/payment/refund | Record an externally agreed obligation with amount, reason and unique request_id. No funds move. |
+| POST purchases/{id}/payment/report_refund, confirm_refund or dispute_refund | Supply refund id. A manager or owner reports external repayment. Only the customer can confirm or dispute that report. |
 | POST purchases/{id}/reviews | Send product (null for service), stars (1–5), optional text and named flag. Reuse for edits. |
 | DELETE purchases/{id}/reviews | Withdraw all existing evaluations, or add ?id=ID to withdraw one. |
 

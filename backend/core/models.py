@@ -29,6 +29,11 @@ class BookingPolicy(m.Model):
     unseen_hours = m.PositiveSmallIntegerField(
         default=48, validators=[MinValueValidator(1)]
     )
+    dispute_days = m.PositiveSmallIntegerField(default=7)
+    correction_hours = m.PositiveSmallIntegerField(
+        default=24, validators=[MinValueValidator(1)]
+    )
+    correction_reminder_hours = m.PositiveSmallIntegerField(default=12)
     credit_days = m.PositiveSmallIntegerField(default=7)
     moves = m.PositiveSmallIntegerField(default=2)
 
@@ -430,3 +435,64 @@ class Shortfall(m.Model):
     seller = m.ForeignKey(User, m.PROTECT)
     reason = m.CharField(max_length=500)
     reported = m.DateTimeField(auto_now_add=True)
+
+
+class Correction(m.Model):
+    receipt = m.ForeignKey(Receipt, m.PROTECT, related_name="corrections")
+    requester = m.ForeignKey(User, m.PROTECT, related_name="+")
+    before = m.PositiveBigIntegerField()
+    proposed = m.PositiveBigIntegerField()
+    reason = m.CharField(max_length=500)
+    status = m.CharField(max_length=20)
+    opened = m.DateTimeField(auto_now_add=True)
+    notice = m.OneToOneField(Notice, m.PROTECT, null=True)
+    reminded = m.BooleanField(default=False)
+    reviewer = m.ForeignKey(User, m.PROTECT, null=True, related_name="+")
+    support = m.ForeignKey(User, m.PROTECT, null=True, related_name="+")
+    decision = m.CharField(max_length=500, blank=True)
+    resolved = m.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(
+                fields=["receipt"],
+                condition=Q(resolved=None),
+                name="one_active_correction",
+            )
+        ]
+
+
+class Adjustment(m.Model):
+    correction = m.OneToOneField(Correction, m.PROTECT, related_name="adjustment")
+    delta = m.BigIntegerField()
+    issued = m.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Adjustments are append-only")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Adjustments are append-only")
+
+
+class AdjustmentDispute(m.Model):
+    adjustment = m.OneToOneField(Adjustment, m.PROTECT, related_name="dispute")
+    reason = m.CharField(max_length=30)
+    explanation = m.TextField()
+    opened = m.DateTimeField(auto_now_add=True)
+    reviewer = m.ForeignKey(User, m.PROTECT, null=True)
+    decision = m.TextField(blank=True)
+    resolved = m.DateTimeField(null=True)
+
+
+class Refund(m.Model):
+    receipt = m.ForeignKey(Receipt, m.PROTECT, related_name="refunds")
+    reporter = m.ForeignKey(User, m.PROTECT)
+    amount = m.PositiveBigIntegerField()
+    reason = m.CharField(max_length=500)
+    created = m.DateTimeField(auto_now_add=True)
+    status = m.CharField(max_length=20, default="pending")
+    reported = m.DateTimeField(null=True)
+    answered = m.DateTimeField(null=True)
+    request_id = m.UUIDField(unique=True)

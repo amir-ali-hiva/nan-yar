@@ -688,6 +688,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         'disputed_delivery'
                       ].contains(state)))
                 PaymentPanel(
+                    manager: seller && shop?['role'] != 'operator',
                     row: row,
                     seller: seller,
                     busy: busy,

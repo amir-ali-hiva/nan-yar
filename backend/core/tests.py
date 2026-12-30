@@ -606,3 +606,112 @@ class WorkflowTests(APITestCase):
         self.assertTrue(decide_attendance(row["id"], reviewer, True))
         self.assertFalse(Purchase.objects.get().counts_quota)
         self.assertFalse(decide_attendance(row["id"], reviewer, True))
+
+    def paid(self):
+        order = self.post().data
+        self.client.force_authenticate(self.owner)
+        for action in ("accept", "prepare", "ready"):
+            order = self.change(order, action).data
+
+        def act(action, **fields):
+            return self.client.post(
+                f"/api/v1/purchases/{order['id']}/payment/{action}",
+                fields,
+                format="json",
+            )
+
+        self.assertEqual(act("collect", amount=30, method="cash").status_code, 200)
+        return act
+
+    def test_receipt_history_and_refund(self):
+        from .models import Adjustment, Receipt
+
+        act = self.paid()
+        proposed = act("correct", amount=25, reason="Count")
+        pk = proposed.data["corrections"][0]["id"]
+        self.assertEqual(proposed.data["amount"], 30)
+        self.assertEqual(act("approve_correction", id=pk).status_code, 403)
+        self.client.force_authenticate(self.customer)
+        receipt = act("approve_correction", id=pk).data
+        self.assertEqual(receipt["amount"], 25)
+        self.assertEqual(Receipt.objects.get().amount, 30)
+        self.assertEqual(Adjustment.objects.get().delta, -5)
+        self.assertEqual(act("approve_correction", id=pk).status_code, 403)
+        Receipt.objects.update(issued=self.now - timedelta(days=9))
+        self.assertEqual(
+            act("dispute", reason="other", explanation="old").status_code, 409
+        )
+        self.assertEqual(
+            act(
+                "dispute_adjustment",
+                id=Adjustment.objects.get().pk,
+                reason="other",
+                explanation="new",
+            ).status_code,
+            200,
+        )
+        self.client.force_authenticate(self.owner)
+        key = str(uuid4())
+        for _ in range(2):
+            receipt = act("refund", request_id=key, amount=15, reason="Agreed").data
+        self.assertEqual(len(receipt["refunds"]), 1)
+        self.assertEqual(
+            act(
+                "refund", request_id=str(uuid4()), amount=11, reason="Agreed"
+            ).status_code,
+            409,
+        )
+        pk = receipt["refunds"][0]["id"]
+        self.assertEqual(
+            act("report_refund", id=pk).data["refunds"][0]["status"], "reported"
+        )
+        self.assertEqual(act("confirm_refund", id=pk).status_code, 403)
+        self.client.force_authenticate(self.customer)
+        self.assertEqual(
+            act("confirm_refund", id=pk).data["refunds"][0]["status"], "confirmed"
+        )
+
+    def test_dispute_requires_support(self):
+        from .models import Correction, Adjustment
+        from .payments import support_decide
+
+        act = self.paid()
+        act("correct", amount=40, reason="Count")
+        change = Correction.objects.get()
+        self.client.force_authenticate(self.customer)
+        act("dispute", reason="amount", explanation="question")
+        self.assertEqual(act("approve_correction", id=change.pk).data["amount"], 30)
+        self.assertFalse(Adjustment.objects.exists())
+        Correction.objects.update(decision="Evidence checked")
+        reviewer = User.objects.create_superuser("reviewer")
+        self.assertTrue(support_decide(change.pk, reviewer, True))
+        self.assertFalse(support_decide(change.pk, reviewer, True))
+        self.assertEqual(Adjustment.objects.get().delta, 10)
+
+    def test_unseen_correction_does_not_apply(self):
+        from .models import Correction, Adjustment
+
+        act = self.paid()
+        act("correct", amount=45, reason="Count")
+        Correction.objects.update(opened=self.now - timedelta(hours=49))
+        call_command("expire")
+        self.assertEqual(Correction.objects.get().status, "support")
+        self.assertFalse(Adjustment.objects.exists())
+
+    def test_customer_correction_view_and_reminder(self):
+        from .models import Correction, Notice, Event
+
+        act = self.paid()
+        act("correct", amount=45, reason="Count")
+        change = Correction.objects.get()
+        Correction.objects.update(opened=self.now - timedelta(hours=15))
+        Notice.objects.filter(pk=change.notice_id).update(
+            viewed_at=self.now - timedelta(hours=13)
+        )
+        call_command("expire")
+        call_command("expire")
+        self.assertEqual(Event.objects.filter(action="correction_reminder").count(), 1)
+        self.client.force_authenticate(self.customer)
+        result = act("reject_correction", id=change.pk)
+        self.assertEqual(result.data["corrections"][0]["status"], "support")
+        self.assertEqual(result.data["amount"], 30)
