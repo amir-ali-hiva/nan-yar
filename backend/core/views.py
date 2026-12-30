@@ -18,6 +18,7 @@ from .models import (
     Entitlement,
     Membership,
     Product,
+    ProductionSlot,
     Purchase,
     Window,
 )
@@ -126,6 +127,16 @@ class Catalog(APIView):
                 ),
             )
         )
+        from django.db.models import prefetch_related_objects
+
+        prefetch_related_objects(
+            [shop for shop in shops if shop.preorder],
+            Prefetch(
+                "production_slots",
+                queryset=ProductionSlot.objects.filter(end__gt=now).order_by("start"),
+                to_attr="future_slots",
+            ),
+        )
         ratings = summaries(shops, policy)
         for shop in shops:
             cutoff = now + timedelta(minutes=shop.response_minutes)
@@ -161,12 +172,11 @@ class Catalog(APIView):
                             end=t.end,
                             remaining=t.capacity - t.used,
                         )
-                        for t in shop.production_slots.filter(
-                            end__gt=now, used__lt=F("capacity")
-                        ).order_by("start")
+                        for t in shop.future_slots
                     ]
                     if shop.preorder
                     else [],
+                    minimum=shop.minimum,
                     response_minutes=shop.response_minutes,
                     lead_minutes=shop.lead_minutes,
                     zones=[dict(area=z.area, fee=z.fee) for z in shop.zones.all()],
@@ -181,6 +191,7 @@ class Catalog(APIView):
                             units=p.units,
                             made_to_order=p.made_to_order,
                             allergens=p.allergens,
+                            quality=p.quality,
                             bread_key=bread_key(p),
                             stock=sum(
                                 b.available
@@ -653,6 +664,7 @@ class Dashboard(APIView):
                     fulfillment={
                         key: getattr(m.business, key)
                         for key in (
+                            "minimum",
                             "prepare_minutes",
                             "response_minutes",
                             "buffer_minutes",

@@ -81,3 +81,5 @@ GET `seller/{business}/report` returns current management totals, a staff or cou
 POST `purchases/{id}/payment/request_refund` with amount, reason and request_id. Use the refund id with `accept_refund`, `offer_refund` (lower amount), `accept_offer` or `escalate_refund` (reason). The seller response window is 48 hours after creation. Review pauses ordinary actions. The MFA console records findings and notifies both parties. `reported` and `confirmed` still require separate actions. Run `expire` at least once a minute.
 
 After handover the verified collector can POST `grant`, `amount` and `reason` to `/courier/collection/correct/` in the same browser session until grant expiry. This endpoint provides no destination and creates a seller-review request. The original amount is unchanged pending approval.
+
+Seller fulfillment accepts optional minimum in toman before delivery fees. Catalog products return quality count and average. For a ready-stock preorder send production_slot and quote before purchase. Freshness must extend past the promise. Already baked goods consume stock and no oven capacity.

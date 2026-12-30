@@ -305,6 +305,9 @@ def checkout(user, data):
     )
     require(len(products) == len(amounts), "محصول در دسترس نیست")
     total = sum(p.price * amounts[p.pk] for p in products)
+    require(
+        is_reservation or total >= business.minimum, "مبلغ کالا کمتر از حداقل سفارش است"
+    )
     destination = area = ""
     fee = transport = 0
     if "address" in data:

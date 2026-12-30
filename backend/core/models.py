@@ -138,6 +138,7 @@ class Business(m.Model):
         default=8, validators=[MinValueValidator(6), MaxValueValidator(10)]
     )
     prepare_minutes = m.PositiveSmallIntegerField(default=0)
+    minimum = m.PositiveBigIntegerField(default=0)
     preorder = m.BooleanField(default=False)
     buffer_minutes = m.PositiveSmallIntegerField(default=15)
     response_minutes = m.PositiveSmallIntegerField(default=10)

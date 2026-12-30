@@ -63,7 +63,7 @@ def schedule(shop, products, amounts, slot_id, transport, now):
             "فرصت کافی تا پایان کار وجود ندارد",
         )
         return deadline, deadline, promised, []
-    require(shop.preorder and made, "پیش‌سفارش فعال نیست")
+    require(shop.preorder, "پیش‌سفارش فعال نیست")
     slot = get_object_or_404(
         ProductionSlot.objects.select_for_update(),
         pk=slot_id,
@@ -73,6 +73,13 @@ def schedule(shop, products, amounts, slot_id, transport, now):
     total = sum(amounts[p.pk] for p in made)
     require(slot.capacity - slot.used >= total, "ظرفیت تولید کافی نیست")
     latest = slot.end - timedelta(minutes=shop.buffer_minutes + transport)
+    ready = [p for p in products if not p.made_to_order]
+    starts = []
+    if ready:
+        prep = max(minutes(p, amounts[p.pk], shop) for p in ready)
+        start = latest - timedelta(minutes=prep)
+        require(start >= max(deadline, slot.start), "زمان آماده‌سازی این بازه کافی نیست")
+        starts.append(start)
     planned = []
     resource_end = {}
     for product in sorted(made, key=lambda p: (p.fresh_minutes or 0, p.pk)):
@@ -110,7 +117,7 @@ def schedule(shop, products, amounts, slot_id, transport, now):
         )
     slot.used += total
     slot.save(update_fields=["used"])
-    return deadline, min(w.start for w in planned), slot.end, planned
+    return deadline, min(starts + [w.start for w in planned]), slot.end, planned
 
 
 def release_work(item):

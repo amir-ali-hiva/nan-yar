@@ -38,6 +38,10 @@ Migration 0026 retains legacy external obligations and adds buyer requests, lowe
 
 Migration 0027 enforces one requester identity per correction. Verified separate collection, isolated session, mismatched grant denial, replay denial, seller review and preservation of the original receipt. PostgreSQL 72 passed, SQLite 69 passed with three lock skips, Flutter 10 passed and Dart analysis clean. Physical courier browser testing remains open.
 
+## P1.4 marketplace catalog and fulfillment
+
+Migration 0028 adds an optional merchandise minimum (zero on upgrade), future pickup of ready stock and mixed preparation checks. Catalog production slots are prefetched. Product scores and independent service and quality sorting use current-period ratings. A 10-query failure was corrected by grouping experience ratings together. PostgreSQL 75 passed, SQLite 72 passed with 3 lock skips. After a narrow-phone regression the sort menu moved beside the cart filter. Flutter 10 passed and Dart analysis clean.
+
 ## Earlier P1.2 delivery coverage
 
 The controlled-test increment for D105–110 is complete through migration 0021. The wider P1.2 gate remains open. Work resumed from f1c4909 with migration 0020 already committed and an otherwise clean tree.

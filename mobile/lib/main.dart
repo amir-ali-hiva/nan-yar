@@ -164,6 +164,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         await api.call('staff', {'action': action, 'id': id, ...fields});
         await load();
       });
+  String? sortBy;
+  bool cartsOnly = false;
   bool busy = false, market = false;
   int tab = 0;
   String query = '';
@@ -387,10 +389,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     };
     if (!reservation) {
       if (!mounted) return;
-      if (shop['products'].any((p) =>
+      final needsWork = shop['products'].any((p) =>
           p['made_to_order'] == true &&
-          items.any((i) => i['product'] == p['id']))) {
-        final options = shop['production'] as List;
+          items.any((i) => i['product'] == p['id']));
+      final options = (shop['production'] as List? ?? [])
+          .where((o) => !needsWork || o['remaining'] > 0);
+      if (needsWork || options.isNotEmpty) {
         if (options.isEmpty) {
           ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(content: Text('زمان تولید قابل انتخاب نیست')));
@@ -401,6 +405,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             builder: (c) => SimpleDialog(
                     title: const Text('زمان دریافت پیش‌سفارش'),
                     children: [
+                      if (!needsWork)
+                        SimpleDialogOption(
+                            onPressed: () => Navigator.pop(c, 0),
+                            child: const Text('اولین زمان ممکن در ساعات کاری')),
                       for (final option in options)
                         SimpleDialogOption(
                             onPressed: () => Navigator.pop(c, option['id']),
@@ -408,7 +416,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                 '${when(option["end"])} • ظرفیت ${fa(option["remaining"])}'))
                     ]));
         if (slot == null) return;
-        payload['production_slot'] = slot;
+        if (slot > 0) payload['production_slot'] = slot;
       }
       bool confirmed = false;
       await run(() async {
@@ -472,6 +480,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           p['id']: counts[p['id']]! * (p['units'] as int? ?? 1)
     };
     final canSend = items.isNotEmpty &&
+        (!market || total >= (shop['minimum'] ?? 0)) &&
         (market ||
             windows.any((w) => w['id'] == slots[id] && fitsWindow(w, demand)));
     return Card(
@@ -528,6 +537,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                     }))
                     ])
                   ],
+                  if (market && (shop['minimum'] ?? 0) > 0)
+                    Text(
+                        'حداقل مبلغ کالا بدون کرایه • ${money(shop["minimum"])}'),
                   if (items.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     if (market && shop['response_minutes'] != null)
@@ -575,6 +587,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(p["name"],
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+      if (p['quality'] case final Map quality)
+        Text(
+            'کیفیت محصول • ${quality["average"] == null ? "امتیاز ناکافی" : fa(quality["average"])} • ${fa(quality["count"])} رأی'),
       if (p["description"] != '') Text(p["description"]),
       if (p["ingredients"] != '') Text(p["ingredients"]),
       Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -1111,14 +1126,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   List<Widget> body() {
     if (hidden) return [];
     if (tab == 0) {
-      final results = shops.where((s) =>
-          (s['kind'] != 'subsidized') == market &&
-          [
-            s['name'],
-            s['city'],
-            s['area'],
-            for (final p in s['products']) p['name']
-          ].join(' ').contains(query.trim()));
+      final results = shops
+          .where((s) =>
+              (s['kind'] != 'subsidized') == market &&
+              (!market ||
+                  !cartsOnly ||
+                  s['products'].any((p) => (counts[p['id']] ?? 0) > 0)) &&
+              [
+                s['name'],
+                s['city'],
+                s['area'],
+                for (final p in s['products']) p['name']
+              ].join(' ').contains(market && cartsOnly ? '' : query.trim()))
+          .toList();
+      if (sortBy != null) {
+        num score(Json shop) => shop['ratings']?[sortBy]?['average'] ?? -1;
+        results.sort((a, b) {
+          final diff = score(b).compareTo(score(a));
+          return diff != 0 ? diff : a['id'].compareTo(b['id']);
+        });
+      }
       return [
         Row(children: [
           for (final v in [false, true]) ...[
@@ -1129,13 +1156,38 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 onTap: () => setState(() => market = v))
           ]
         ]),
-        const SizedBox(height: 18),
-        TextFormField(
-            initialValue: query,
-            onChanged: (v) => setState(() => query = v),
-            decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'جست‌وجوی نان، نانوایی یا محله')),
+        Row(children: [
+          PopupMenuButton<String>(
+              tooltip: 'مرتب‌سازی',
+              initialValue: sortBy ?? 'name',
+              onSelected: (v) =>
+                  setState(() => sortBy = v == 'name' ? null : v),
+              itemBuilder: (c) => [
+                    for (final entry in {
+                      'name': 'نام',
+                      'quality': 'کیفیت نان',
+                      'service': 'خدمات فروشنده'
+                    }.entries)
+                      PopupMenuItem(value: entry.key, child: Text(entry.value))
+                  ],
+              icon: Icon(Icons.sort,
+                  color: sortBy == null
+                      ? null
+                      : Theme.of(context).colorScheme.primary)),
+          if (market)
+            Flexible(
+                child: FilterChip(
+                    label: const Text('سبدهای خرید من'),
+                    selected: cartsOnly,
+                    onSelected: (v) => setState(() => cartsOnly = v)))
+        ]),
+        if (!market || !cartsOnly)
+          TextFormField(
+              initialValue: query,
+              onChanged: (v) => setState(() => query = v),
+              decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: 'جست‌وجوی نان، نانوایی یا محله')),
         const SizedBox(height: 16),
         if (!busy && results.isEmpty && error == null)
           const Text('نتیجه‌ای پیدا نشد.'),

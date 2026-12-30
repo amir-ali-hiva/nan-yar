@@ -58,6 +58,7 @@ Future<Json?> collect(
                                                 'extra_minutes',
                                                 'buffer_minutes',
                                                 'transport_minutes',
+                                                'minimum',
                                                 'prepare_minutes'
                                               }.contains(entry.key)
                                                   ? 0
@@ -411,11 +412,13 @@ class ShopControls extends StatelessWidget {
         TextButton(
             onPressed: () async {
               const fields = {
-                'prepare_minutes': 'زمان آماده‌سازی',
+                'minimum': 'حداقل مبلغ کالا به تومان',
+                'prepare_minutes': 'زمان آماده‌سازی به دقیقه',
                 'buffer_minutes': 'حاشیه زمانی',
                 'response_minutes': 'مهلت پاسخ'
               };
-              final form = await collect(context, 'زمان‌بندی به دقیقه', fields,
+              final form = await collect(
+                  context, 'مبلغ و زمان‌بندی به دقیقه', fields,
                   numeric: fields.keys.toSet(), initial: shop['fulfillment']);
               if (form != null)
                 await submit('fulfillment',

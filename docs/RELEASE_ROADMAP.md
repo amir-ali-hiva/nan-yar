@@ -108,6 +108,8 @@ D127 checks include a duplicate request, direct agreement, lower offer, explicit
 
 P1.5 courier corrections use a payment-only session after handover. Browser and expiry qualification remain open.
 
+P1.4 and P1.6 verification covers the merchandise minimum, future ready stock, customer-weighted ratings and a nine-query catalog budget with preorders enabled. Performance under real load is unverified.
+
 ## P2 — Release qualification
 
 | Gate | Required evidence |

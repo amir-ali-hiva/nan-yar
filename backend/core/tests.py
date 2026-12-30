@@ -526,6 +526,31 @@ class WorkflowTests(APITestCase):
         self.member.save()
         self.assertEqual(self.client.get(detail).status_code, 404)
 
+    def test_product_and_experience_weights(self):
+        from .models import BookingPolicy, Review
+
+        BookingPolicy.objects.create(rating_threshold=2)
+        second = Product.objects.create(business=self.shop, name="Other", price=20)
+        for buyer, scores in (
+            (self.customer, [5, 1]),
+            (self.customer, [5]),
+            (User.objects.create_user("09000000935"), [1]),
+        ):
+            order = Purchase.objects.create(
+                business=self.shop,
+                customer=buyer,
+                total=30,
+                request_id=uuid4(),
+                state="completed",
+            )
+            for p, n in zip([self.p, second], scores):
+                Review.objects.create(purchase=order, product=p, stars=n)
+        catalog = self.client.get("/api/v1/catalog").data[0]
+        self.assertEqual(catalog["ratings"]["quality"], {"average": 2.5, "count": 3})
+        by_id = {p["id"]: p["quality"] for p in catalog["products"]}
+        self.assertEqual(by_id[self.p.pk], {"average": 3, "count": 3})
+        self.assertIsNone(by_id[second.pk]["average"])
+
     def test_catalog_query_budget(self):
         from django.db import connection
         from django.test.utils import CaptureQueriesContext
@@ -534,6 +559,7 @@ class WorkflowTests(APITestCase):
             Business.objects.bulk_create(
                 [Business(name=str(i), kind="home", approved=True) for i in range(n)]
             )
+            Business.objects.update(preorder=True)
             with CaptureQueriesContext(connection) as queries:
                 result = self.client.get("/api/v1/catalog")
             self.assertEqual(len(result.data), n + 1)
@@ -1135,6 +1161,43 @@ class WorkflowTests(APITestCase):
         self.assertEqual(self.change(row, "ready").status_code, 409)
         row = self.change(row, "end_work", work=job.pk).data
         self.assertEqual(self.change(row, "ready").data["state"], "ready")
+
+    def test_minimum_excludes_fee(self):
+        self.shop.minimum = 31
+        self.shop.city = "City"
+        self.shop.save()
+        self.shop.zones.create(area="A", fee=9)
+        address = self.customer.address_set.create(
+            city="City", area="A", details="Unit"
+        )
+        self.data.update(address=address.pk, total=39)
+        self.assertEqual(self.post().status_code, 409)
+        self.batch.refresh_from_db()
+        self.assertEqual(self.batch.available, 5)
+        self.shop.minimum = 30
+        self.shop.save()
+        self.assertEqual(self.post().status_code, 201)
+
+    def test_ready_stock_at_future_opening(self):
+        self.shop.preorder = True
+        self.shop.save()
+        opening = self.now + timedelta(minutes=30)
+        slot = self.shop.production_slots.create(
+            start=opening, end=self.now + timedelta(minutes=90), capacity=1, used=1
+        )
+        self.assertEqual(self.post().status_code, 409)
+        self.data["production_slot"] = slot.pk
+        quote = self.client.post("/api/v1/quote", self.data, format="json").data
+        self.assertEqual(
+            quote["deadline"], opening + timedelta(minutes=self.shop.response_minutes)
+        )
+        self.assertEqual(quote["promised_at"], slot.end)
+        self.data["expected_start"] = quote["free_until"].isoformat()
+        self.assertEqual(self.post().status_code, 201)
+        slot.refresh_from_db()
+        self.assertEqual(slot.used, 1)
+        self.batch.refresh_from_db()
+        self.assertEqual(self.batch.available, 2)
 
     def test_delivery_transport_freshness(self):
         self.shop.city = "City"

@@ -115,6 +115,9 @@ void main() {
     await tester.tap(find.byTooltip('افزودن'));
     await tester.pumpAndSettle();
     expect(find.text('ورود برای ادامه'), findsOneWidget);
+    await tester.tap(find.text('سبدهای خرید من'));
+    await tester.pumpAndSettle();
+    expect(find.text('مریم'), findsOneWidget);
   });
   test('Toman and Tehran date', () {
     expect(money(145000), '۱۴۵٬۰۰۰ تومان');

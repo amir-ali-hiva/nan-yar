@@ -4,7 +4,7 @@ from datetime import timedelta
 from statistics import mean
 
 from django.db import transaction
-from django.db.models import Avg, F, Window
+from django.db.models import F, Window
 from django.db.models.functions import RowNumber
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -35,27 +35,41 @@ def summaries(shops, policy):
     qs = Review.objects.filter(
         purchase__business_id__in=result.keys(), withdrawn=False, invalid=False
     )
-    for metric in ("quality", "service"):
-        users = defaultdict(lambda: defaultdict(list))
-        for row in (
-            qs.filter(
-                product__isnull=metric == "service",
-                purchase__period=F("purchase__business__period"),
-            )
-            .values("purchase__business_id", "purchase__customer_id", "purchase_id")
-            .annotate(score=Avg("stars"))
-        ):
-            users[row["purchase__business_id"]][row["purchase__customer_id"]].append(
-                row["score"]
-            )
-        for pk, data in result.items():
-            group = users[pk]
-            data[metric] = dict(
-                count=sum(map(len, group.values())),
-                average=round(mean(mean(v) for v in group.values()), 2)
-                if len(group) >= policy.rating_threshold
-                else None,
-            )
+    experiences = defaultdict(list)
+    products = defaultdict(lambda: defaultdict(list))
+    for business, user, order, product, stars in (
+        qs.filter(purchase__period=F("purchase__business__period"))
+        .values_list(
+            "purchase__business_id",
+            "purchase__customer_id",
+            "purchase_id",
+            "product_id",
+            "stars",
+        )
+        .iterator()
+    ):
+        metric = "quality" if product is not None else "service"
+        experiences[business, metric, user, order].append(stars)
+        if product is not None:
+            products[product][user].append(stars)
+    users = defaultdict(lambda: defaultdict(list))
+    for (business, metric, user, order), scores in experiences.items():
+        users[business, metric][user].append(mean(scores))
+
+    def scores_for(group):
+        return dict(
+            count=sum(map(len, group.values())),
+            average=round(mean(mean(v) for v in group.values()), 2)
+            if len(group) >= policy.rating_threshold
+            else None,
+        )
+
+    for shop in shops:
+        data = result[shop.pk]
+        for metric in ("quality", "service"):
+            data[metric] = scores_for(users[shop.pk, metric])
+        for product in shop.products.all():
+            product.quality = scores_for(products[product.pk])
     comments = (
         qs.filter(published=True)
         .exclude(text="")

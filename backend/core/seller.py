@@ -141,6 +141,9 @@ class Manage(APIView):
             create_slot(shop, request.data)
             return Response({"ok": True})
         if action == "fulfillment" and shop.kind != "subsidized":
+            shop.minimum = s.IntegerField(min_value=0, max_value=10**11).run_validation(
+                request.data.get("minimum", shop.minimum)
+            )
             shop.preorder = s.BooleanField().run_validation(
                 request.data.get("preorder")
             )

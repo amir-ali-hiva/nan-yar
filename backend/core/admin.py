@@ -90,6 +90,7 @@ site.register(TOTPDevice)
 @admin.register(Business, site=site)
 class BusinessAdmin(admin.ModelAdmin):
     readonly_fields = (
+        "minimum",
         "visibility",
         "separate_pickup",
         "pickup_enabled",
