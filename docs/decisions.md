@@ -12,6 +12,10 @@
 - Exclude online payments, NanYar stores, bakery chains, a public website, an iOS release and advertising from V1.
 - Deliver source, setup and deployment instructions, demonstration data, test accounts and critical journey tests. Include an APK when the build environment permits.
 
+## Approved SMS amendment for V1
+
+This amendment supersedes every real SMS requirement below, including decisions 7, 8, 12, 41, 89, 101, 114, 118 and 124. Use local simulated delivery for controlled demonstrations, development and tests. Preserve OTP verification, attempt limits and expiry for customers, staff and couriers. No gateway credentials or live SMS acceptance test are required. Simulation never establishes phone ownership or confirmed delivery. In V1 only an actual in-app view starts a delivery-dependent clock. Keep existing escalation deadlines when no evidence arrives. Preserve the future gateway interface. Never expose simulated codes publicly. Push and in-app requirements remain in effect.
+
 ## Confirmed during the interview
 
 1. A subsidized bread reservation commits baking capacity for the selected quantity and bread type within a pickup window. The bakery may bake on arrival if it can fulfill the commitment within that window. The bakery retains capacity for walk-in customers. The illustrative 30/70 split is not a requirement.
@@ -26,7 +30,7 @@
 
 6. After the pickup window and grace period expire, a reservation without check-in awaits resolution. A missing check-in alone cannot trigger a penalty. The bakery must report a no-show and the customer must have an opportunity to dispute it. An undisputed report counts as a no-show once the appeal period expires. A timely dispute suspends any penalty from that report until an administrator resolves it.
 
-7. Production V1 includes an in-app notification history, real push notifications and real SMS delivery. This brings SMS verification and push forward from the original future integration list. Use SMS for login codes and critical events such as bakery cancellations, no-show reports and penalties. Use in-app and push notifications for reservation confirmations, reminders, new seller orders and order updates, as well as critical events other than login codes. Development may use clearly identified simulators. Connect and test live providers before production release.
+7. V1 includes in-app notification history and push notifications. Use simulated SMS locally for login codes and critical events such as bakery cancellations, no-show reports and penalties. Use in-app and push notifications for reservation confirmations, reminders, new seller orders and order updates, as well as critical events other than login codes. Development may use clearly identified simulators. Verify push before public deployment.
 
 8. The 24-hour appeal period begins at the earlier of confirmed SMS delivery and the customer viewing the no-show notice in the app. If neither event occurs within 48 hours of the report, refer the case to an administrator without an automatic penalty. Administrators can configure both durations.
 

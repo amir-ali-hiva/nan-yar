@@ -15,6 +15,8 @@ $env:NANYAR_ENV = "local"
 .\.venv\Scripts\python.exe backend/manage.py runserver 127.0.0.1:8000
 ```
 
+V1 targets controlled testing and demonstration with synthetic accounts. Review [progress](docs/IMPLEMENTATION_PROGRESS.md) before testing. Real SMS is outside V1. No SMS credentials are needed. OTPs are random, time-limited and single-use. A simulated code does not prove phone ownership. Do not proxy or tunnel the local server to the Internet.
+
 Local mode enables SQLite and displays the generated SMS code in the login dialog. Keep the server on loopback. Never use local mode for real customer accounts. In a separate terminal with the same environment, run `python backend/manage.py expire` every minute using the virtual environment interpreter to expire unpaid pending requests and flag missed windows. Re-run the demo seed when slots or fresh batches run out of time.
 
 In another terminal, with an Android emulator or device configured and Flutter available on PATH, run the following.
@@ -61,7 +63,7 @@ The manual [verification workflow](.github/workflows/verify.yml) runs PostgreSQL
 
 ## Deployment preparation
 
-Keep NANYAR_ENV unset outside development. Set a random SECRET_KEY of at least 50 characters, comma-separated ALLOWED_HOSTS and the PostgreSQL settings above. Supply SMS_GATEWAY and SMS_TOKEN through the hosting secret store. The login adapter POSTs JSON with phone and code to a trusted HTTPS gateway with bearer authorization. No vendor account is provisioned. Collect static files, run migrations, run `manage.py check --deploy`, serve config.wsgi:application behind HTTPS and schedule the expiry command. Use a separate production database role without database creation privileges. Back up PostgreSQL before updates and verify recovery on an isolated instance. Configure release signing independently before distribution.
+Keep NANYAR_ENV unset outside development. Set a random SECRET_KEY of at least 50 characters, comma-separated ALLOWED_HOSTS and the PostgreSQL settings above. Outside local mode OTP issuance fails closed without an operational delivery adapter. The future HTTPS adapter interface is retained. Public account onboarding is unavailable until a secure verification channel is separately approved and tested. Collect static files, run migrations, run `manage.py check --deploy`, serve config.wsgi:application behind HTTPS and schedule the expiry command. Use a separate production database role without database creation privileges. Back up PostgreSQL before updates and verify recovery on an isolated instance. Configure release signing independently before distribution.
 
 The deployment check leaves HSTS subdomains and preloading disabled by default. Review the real domain and HTTPS coverage before opting in with HSTS_SUBDOMAINS=1 and HSTS_PRELOAD=1. Redact courier paths from HTTP access logs. Local SMS simulation must never be exposed publicly.
 

@@ -4,7 +4,7 @@ Use JSON under /api/v1 without trailing slashes. All routes except catalog and a
 
 | Method and route | Contract |
 | --- | --- |
-| POST auth/start | Supply phone. Local mode returns local_code. |
+| POST auth/start | Supply phone. Loopback local mode returns local_code for synthetic accounts only. Outside local mode unavailable delivery returns 503 without a code. |
 | POST auth/verify | Supply phone and code. Returns token. |
 | POST auth/logout | Revoke this session. |
 | GET or PATCH profile | Read the account or update name. |
