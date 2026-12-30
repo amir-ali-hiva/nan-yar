@@ -1,5 +1,7 @@
 name: Verify NanYar
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  pull_request:
 permissions:
   contents: read
 
@@ -45,11 +47,16 @@ jobs:
           cd mobile
           flutter pub get
       - name: Backend and client integration
+        shell: bash
         working-directory: backend
         run: |
           export RUN_DART_SMOKE="$FLUTTER_ROOT/bin/cache/dart-sdk/bin/dart"
           python manage.py makemigrations --check --dry-run
-          python manage.py test
+          test -x "$RUN_DART_SMOKE"
+          python manage.py migrate --noinput
+          python manage.py migrate --check
+          python manage.py test -v 2 2>&1 | tee "$RUNNER_TEMP/nanyar-tests.log"
+          grep -q '^OK$' "$RUNNER_TEMP/nanyar-tests.log"
       - name: Android checks
         working-directory: mobile
         run: |

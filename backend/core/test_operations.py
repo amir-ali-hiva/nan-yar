@@ -106,3 +106,94 @@ class Operations(APITestCase):
         session[DEVICE_ID_SESSION_KEY] = device.persistent_id
         session.save()
         self.assertContains(self.client.get("/admin/"), "فروشندگان فعال")
+
+    def test_real_admin_forms_and_protected_records(self):
+        from django_otp.oath import totp
+        from django.test import Client
+        from .models import Purchase, Receipt, Review, Dispute
+
+        password = str(uuid4())
+        admin = User.objects.create_superuser("operator-admin", password=password)
+        device = TOTPDevice.objects.create(user=admin, name="test")
+        browser = Client()
+        login = browser.post(
+            "/admin/login/",
+            dict(
+                username=admin.username,
+                password=password,
+                otp_device=device.persistent_id,
+                otp_token=str(
+                    totp(device.bin_key, step=device.step, digits=device.digits)
+                ).zfill(device.digits),
+                next="/admin/",
+            ),
+            follow=True,
+        )
+        self.assertContains(login, "فروشندگان فعال")
+        url = "/admin/core/"
+        self.shop.approved = False
+        self.shop.save()
+        self.assertEqual(
+            browser.post(
+                url + f"business/{self.shop.pk}/change/",
+                dict(
+                    name="Bakery",
+                    approved="on",
+                    lead_minutes=10,
+                    response_minutes=10,
+                    _save="Save",
+                ),
+            ).status_code,
+            302,
+        )
+        self.shop.refresh_from_db()
+        self.assertTrue(self.shop.approved)
+        browser.post(
+            url + "bookingpolicy/add/",
+            dict(
+                per_order=6,
+                daily_count=2,
+                daily_loaves=10,
+                active_limit=1,
+                grace=10,
+                moves=2,
+                cancel_response_minutes=10,
+                _save="Save",
+            ),
+        )
+        self.assertEqual(BookingPolicy.current().per_order, 6)
+        order = Purchase.objects.create(
+            customer=User.objects.create_user("09000000988"),
+            business=self.shop,
+            request_id=uuid4(),
+            total=25,
+            destination="private-123",
+            state="completed",
+        )
+        self.assertNotContains(
+            browser.get(url + f"purchase/{order.pk}/change/"), "private-123"
+        )
+        review = Review.objects.create(purchase=order, stars=4, text="good")
+        browser.post(
+            url + f"review/{review.pk}/change/", dict(published="on", _save="Save")
+        )
+        review.refresh_from_db()
+        self.assertTrue(review.published)
+        receipt = Receipt.objects.create(
+            purchase=order, collector=self.owner, amount=25, method="cash"
+        )
+        dispute = Dispute.objects.create(
+            receipt=receipt, reason="other", explanation="check"
+        )
+        browser.post(
+            url + f"dispute/{dispute.pk}/change/",
+            dict(decision="resolved", _save="Save"),
+        )
+        dispute.refresh_from_db()
+        self.assertEqual(dispute.reviewer, admin)
+        self.assertIsNotNone(dispute.resolved)
+        self.assertEqual(
+            browser.post(url + f"membership/{self.m.pk}/change/", {}).status_code, 403
+        )
+        for name in ("window", "product", "batch", "membership"):
+            self.assertEqual(browser.get(url + name + "/add/").status_code, 403)

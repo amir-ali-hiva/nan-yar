@@ -59,7 +59,7 @@ flutter build apk --debug --no-pub
 
 Use the absolute Dart SDK executable path for RUN_DART_SMOKE if only dart.bat is available. The optional smoke test starts a temporary local Django server, exercises the mobile HTTP client against a separate test database and closes it. To include row-lock concurrency tests, set PGDATABASE, PGUSER, PGPASSWORD, PGHOST and PGPORT to an isolated PostgreSQL test instance with database creation permission. PGSSLMODE defaults to verify-full. Use disable only on a disposable loopback test instance. SQLite skips these two tests.
 
-The manual [verification workflow](.github/workflows/verify.yml) runs PostgreSQL tests, Dart analysis, Flutter tests and a debug APK build on an Android-capable runner. It has not been run remotely. The example database password is only for the ephemeral CI service.
+The pull request and manual [verification workflow](.github/workflows/verify.yml) runs PostgreSQL tests, Dart analysis, Flutter tests and a debug APK build on an Android-capable runner. It has not been run remotely. The example database password is only for the ephemeral CI service.
 
 ## Deployment preparation
 

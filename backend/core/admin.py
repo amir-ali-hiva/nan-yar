@@ -63,6 +63,14 @@ site.register(TOTPDevice)
 
 @admin.register(Business, site=site)
 class BusinessAdmin(admin.ModelAdmin):
+    readonly_fields = ("kind", "city", "area", "pickup")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
     list_display = ("name", "kind", "city", "approved", "paused")
     search_fields = ("name", "city")
     list_filter = ("kind", "approved", "paused")
@@ -81,6 +89,7 @@ class History(admin.ModelAdmin):
 
 @admin.register(Purchase, site=site)
 class PurchaseAdmin(History):
+    exclude = ("destination", "agreed_pickup", "fingerprint", "request_id")
     list_display = ("id", "business", "customer", "created", "state", "total")
     list_filter = ("state", "business")
 
@@ -153,4 +162,21 @@ class DisputeAdmin(admin.ModelAdmin):
         super().save_model(request, obj, form, change)
 
 
-site.register([Membership, Product, Window, Batch])
+site.register([Product, Window, Batch], History)
+
+
+@admin.register(Membership, site=site)
+class MembershipAdmin(admin.ModelAdmin):
+    list_display = ("business", "user", "role", "active")
+    readonly_fields = ("business", "user", "role")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return (
+            obj is None or (obj.active and obj.role != "owner")
+        ) and super().has_change_permission(request, obj)
