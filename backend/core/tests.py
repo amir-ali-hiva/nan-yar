@@ -818,8 +818,10 @@ class WorkflowTests(APITestCase):
         self.assertEqual(Batch.objects.get().available, 5)
 
     def test_extension_same_phone_fresh_verification_and_separate_collection(self):
-        from django.test import Client
         from urllib.parse import urlsplit
+
+        from django.test import Client
+
         from .models import CourierGrant
 
         order = self.post().data
@@ -858,3 +860,57 @@ class WorkflowTests(APITestCase):
         self.assertNotContains(browser.post(path, data), "Door17")
         self.assertEqual(Purchase.objects.get().receipt.amount, 27)
         self.assertEqual(browser.post(path, data).status_code, 404)
+
+    def test_ownership_switch_is_atomic_and_history_is_private(self):
+        from .models import Review, Transfer
+        from .ownership import decide_transfer
+
+        active = self.post().data
+        old = Purchase.objects.create(
+            customer=self.customer,
+            business=self.shop,
+            state="completed",
+            request_id=uuid4(),
+            total=20,
+        )
+        Review.objects.create(purchase=old, stars=4, text="prior", published=True)
+        target = User.objects.create_user("09000000953")
+        staff = Membership.objects.create(
+            business=self.shop,
+            user=User.objects.create_user("09000000954"),
+            role="operator",
+        )
+        admin = User.objects.create_superuser("reviewer")
+        self.client.force_authenticate(self.owner)
+
+        def act(action, pk, **fields):
+            return self.client.post(
+                "/api/v1/ownership", dict(action=action, id=pk, **fields), format="json"
+            ).status_code
+
+        self.assertEqual(act("start", self.shop.pk, phone=target.username), 400)
+        otp = self.client.post(
+            "/api/v1/auth/start", {"phone": self.owner.username}, format="json"
+        ).data["local_code"]
+        self.assertEqual(
+            act("start", self.shop.pk, phone=target.username, code=otp), 200
+        )
+        transfer = Transfer.objects.get()
+        self.client.force_authenticate(target)
+        self.assertEqual(act("accept", transfer.pk, roles={str(staff.pk): "end"}), 200)
+        self.assertFalse(decide_transfer(transfer.pk, admin, True))
+        self.assertEqual(self.client.get("/api/v1/seller").data, [])
+        Transfer.objects.update(verified=True, decision="Checked")
+        self.assertTrue(decide_transfer(transfer.pk, admin, True))
+        self.assertFalse(decide_transfer(transfer.pk, admin, True))
+        self.assertEqual(self.shop.members.filter(active=True).get().user, target)
+        self.assertEqual(
+            self.client.get(f"/api/v1/purchases/{old.pk}").status_code, 404
+        )
+        rows = self.client.get("/api/v1/seller").data[0]["purchases"]
+        self.assertEqual([o["id"] for o in rows], [active["id"]])
+        scores = self.client.get("/api/v1/catalog").data[0]["ratings"]
+        self.assertTrue(scores["comments"][0]["previous"])
+        self.assertEqual(scores["service"]["count"], 0)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.client.get("/api/v1/seller").data, [])

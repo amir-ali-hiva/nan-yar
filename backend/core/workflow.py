@@ -339,6 +339,7 @@ def checkout(user, data):
         customer=user,
         business=business,
         window=slot,
+        period=business.period,
         entitlement=credit,
         state="reserved" if slot else "pending",
         deadline=deadline,
@@ -417,6 +418,12 @@ def finish(item, actor, state, action=None):
         item.blocked_until = None
     if state in ("completed", "cancelled", "unconfirmed"):
         CourierGrant.objects.filter(purchase=item, revoked=False).update(revoked=True)
+    if (
+        state in ("completed", "bakery_cancelled")
+        and item.state != "unconfirmed"
+        and item.state != "disputed_delivery"
+    ):
+        item.period = Business.objects.get(pk=item.business_id).period
     item.state = state
     item.version += 1
     item.save()
@@ -497,6 +504,7 @@ def transition(user, pk, data):
     customer = item.customer_id == user.pk
     if not customer and not (
         shop.approved
+        and item.period == shop.period
         and Membership.objects.select_for_update()
         .filter(business=shop, user=user, active=True)
         .exists()

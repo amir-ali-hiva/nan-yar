@@ -121,6 +121,14 @@ class Catalog(APIView):
                     area=shop.area,
                     kind=shop.kind,
                     per_order=policy.per_order,
+                    period=shop.period,
+                    management_changes=list(
+                        shop.transfers.filter(approved=True).values_list(
+                            "resolved", flat=True
+                        )
+                    )
+                    if shop.period > 1
+                    else [],
                     production=[
                         dict(
                             id=t.pk,
@@ -226,7 +234,13 @@ class PurchaseDetail(APIView):
             business__members__active=True,
             business__members__user=request.user,
         )
-        item = get_object_or_404(purchases().filter(allowed).distinct(), pk=pk)
+        item = get_object_or_404(
+            purchases()
+            .filter(allowed)
+            .filter(Q(customer=request.user) | Q(period=F("business__period")))
+            .distinct(),
+            pk=pk,
+        )
         return Response(show(item, request.user))
 
 
@@ -493,13 +507,14 @@ class Dashboard(APIView):
         ).select_related("business"):
             items = (
                 purchases()
-                .filter(business=m.business)
+                .filter(business=m.business, period=m.business.period)
                 .exclude(customer=request.user)
                 .select_related("business", "window")
             )
             result.append(
                 dict(
                     business=m.business_id,
+                    period=m.business.period,
                     kind=m.business.kind,
                     zones=list(m.business.zones.values("area", "fee")),
                     paused=m.business.paused,

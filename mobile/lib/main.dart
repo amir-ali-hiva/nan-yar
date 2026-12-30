@@ -90,6 +90,24 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   List<Json> addresses = [];
   List<Json> shops = [], history = [], businesses = [];
   Json? profile, staff;
+  Future<void> transfer(String action, int id, Json fields) => run(() async {
+        if (action == 'start') {
+          final phone = await ask(context, 'شماره مالک جدید');
+          if (phone == null || phone.isEmpty) return;
+          final proof =
+              await api.call('auth/start', {'phone': profile!['phone']});
+          if (!mounted) return;
+          final code = await ask(
+              context, 'کد مالک فعلی برای انتقال به ${fa(phone)}',
+              hint: proof['local_code'] == null
+                  ? 'پیامک را بررسی کنید'
+                  : 'کد محیط آزمایشی: ${proof["local_code"]}');
+          if (code == null) return;
+          fields = {'code': latin(code), 'phone': phone};
+        }
+        await api.call('ownership', {'id': id, 'action': action, ...fields});
+        await load();
+      });
   Future<void> changeStaff(String action, int id, Json fields) => run(() async {
         await api.call('staff', {'action': action, 'id': id, ...fields});
         await load();
@@ -172,6 +190,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       history = (await api.call('purchases') as List).cast<Json>();
       businesses = (await api.call('seller') as List).cast<Json>();
       staff = await api.call('staff');
+      staff!['transfers'] = await api.call('ownership');
     }
   }
 
@@ -383,6 +402,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       style: Theme.of(context).textTheme.titleLarge),
                   Text(
                       '${shop["city"]}  ·  ${shop["area"]}  ·  ${shop["kind"] == "home" ? "خانگی" : market ? "آزاد" : "دولتی"}'),
+                  for (final date in shop['management_changes'] ?? [])
+                    Text('تغییر مدیریت: ${when(date)}'),
                   if (shop['ratings'] != null)
                     ReviewSummary(
                         data: shop['ratings'],
@@ -980,6 +1001,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             onPressed: busy ? null : () => address(),
             child: const Text('افزودن نشانی'))
       ]),
+      for (final t in staff?['transfers'] ?? [])
+        AbsorbPointer(absorbing: busy, child: TransferCard(t, transfer)),
       if (staff != null)
         AbsorbPointer(absorbing: busy, child: StaffInbox(staff!, changeStaff)),
       if (profile!['can_apply'] == true)
@@ -1002,6 +1025,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         Text('پنل فروش • ${business["name"]}',
             style: Theme.of(context).textTheme.titleLarge),
         AbsorbPointer(absorbing: busy, child: Team(business, changeStaff)),
+        if (business['role'] == 'owner')
+          TextButton(
+              onPressed: busy
+                  ? null
+                  : () => transfer('start', business['business'], {}),
+              child: const Text('انتقال مالکیت')),
         if (business['role'] != 'operator')
           AbsorbPointer(
               absorbing: busy,

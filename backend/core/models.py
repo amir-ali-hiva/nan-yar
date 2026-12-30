@@ -92,6 +92,7 @@ class Session(m.Model):
 
 
 class Business(m.Model):
+    period = m.PositiveIntegerField(default=1, editable=False)
     TYPES = [("subsidized", "دولتی"), ("bakery", "آزاد"), ("home", "خانگی")]
     name = m.CharField(max_length=100)
     kind = m.CharField(max_length=16, choices=TYPES)
@@ -256,6 +257,7 @@ class Zone(m.Model):
 
 
 class Purchase(m.Model):
+    period = m.PositiveIntegerField(default=1, editable=False)
     # A reservation always references a window. A marketplace order never does.
     customer = m.ForeignKey(User, m.PROTECT)
     business = m.ForeignKey(Business, m.PROTECT)
@@ -663,3 +665,24 @@ class CourierExtension(m.Model):
     replacement = m.OneToOneField(
         CourierGrant, m.PROTECT, null=True, related_name="extension_source"
     )
+
+
+class Transfer(m.Model):
+    business = m.ForeignKey(Business, m.PROTECT, related_name="transfers")
+    outgoing = m.ForeignKey(User, m.PROTECT, related_name="+")
+    incoming = m.ForeignKey(User, m.PROTECT, related_name="+")
+    created = m.DateTimeField(auto_now_add=True)
+    accepted = m.DateTimeField(null=True)
+    roster = m.JSONField(default=dict)
+    verified = m.BooleanField(default=False)
+    decision = m.CharField(max_length=500, blank=True)
+    reviewer = m.ForeignKey(User, m.PROTECT, null=True, related_name="+")
+    resolved = m.DateTimeField(null=True)
+    approved = m.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(
+                fields=["business"], condition=Q(resolved=None), name="one_transfer"
+            )
+        ]

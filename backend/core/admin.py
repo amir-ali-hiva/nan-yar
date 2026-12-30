@@ -39,6 +39,7 @@ from .models import (
     Shift,
     Shortfall,
     StaffEvent,
+    Transfer,
     Window,
     Work,
 )
@@ -454,3 +455,45 @@ class ExtensionAdmin(History):
 
     def has_change_permission(self, request, obj=None):
         return obj is None and request.user.has_perm("core.change_courierextension")
+
+
+@admin.register(Transfer, site=site)
+class TransferAdmin(History):
+    readonly_fields = tuple(
+        f.name for f in Transfer._meta.fields if f.name not in ("decision", "verified")
+    )
+    list_display = (
+        "business",
+        "incoming",
+        "accepted",
+        "verified",
+        "approved",
+        "resolved",
+    )
+    actions = ["approve", "reject"]
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.has_perm("core.change_transfer") and (
+            not obj or bool(obj.accepted and not obj.resolved)
+        )
+
+    def decide(self, request, queryset, approve):
+        from .ownership import decide_transfer
+
+        for t in queryset:
+            if decide_transfer(t.pk, request.user, approve):
+                self.log_change(request, t, "approved" if approve else "rejected")
+            else:
+                self.message_user(
+                    request,
+                    "پذیرش، احراز هویت، مدارک، فهرست همکاران و محدودیت مالکیت را بررسی کنید",
+                    level="warning",
+                )
+
+    @admin.action(permissions=["change"], description="تأیید انتقال پس از بررسی مدارک")
+    def approve(self, request, queryset):
+        self.decide(request, queryset, True)
+
+    @admin.action(permissions=["change"], description="رد انتقال")
+    def reject(self, request, queryset):
+        self.decide(request, queryset, False)

@@ -38,8 +38,12 @@ class StaffInbox extends StatelessWidget {
                       child: const Text('لغو دعوت'))),
             for (final e in data['events'])
               ListTile(
-                  title: Text(
-                      '${e["business__name"]} • ${e["action"] == "joined" ? "آغاز همکاری" : "پایان همکاری"}'),
+                  title: Text('${e["business__name"]} • ${const {
+                        "joined": "آغاز همکاری",
+                        "transferred": "انتقال مالکیت",
+                        "operator": "ادامه همکاری به عنوان اپراتور",
+                        "manager": "ادامه همکاری به عنوان مدیر"
+                      }[e["action"]] ?? "پایان همکاری"}'),
                   subtitle: Text(when(e["at"])))
           ]);
 }
@@ -114,4 +118,60 @@ class Assignment extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           child: Text(
               'تعیین اپراتور • ${fa(order["operator"] ?? "بدون تخصیص")}')));
+}
+
+class TransferCard extends StatelessWidget {
+  final Json request;
+  final StaffAction send;
+  const TransferCard(this.request, this.send, {super.key});
+  Future<void> accept(BuildContext context) async {
+    final roles = <String, String>{};
+    for (final member in request['staff']) {
+      if (!context.mounted) return;
+      final role = await showDialog<String>(
+          context: context,
+          builder: (c) => SimpleDialog(
+                  title: Text(
+                      '${member["name"]} • ${roleName(member["role"])} • ${fa(member["id"])}'),
+                  children: [
+                    for (final option in ['manager', 'operator', 'end'])
+                      SimpleDialogOption(
+                          onPressed: () => Navigator.pop(c, option),
+                          child: Text(option == 'end'
+                              ? 'پایان همکاری'
+                              : roleName(option)))
+                  ]));
+      if (role == null) return;
+      roles[member['id'].toString()] = role;
+    }
+    if (!context.mounted) return;
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+                title:
+                    Text('پذیرش مالکیت ${request["name"]} پس از بررسی مدارک؟'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(c, false),
+                      child: const Text('بازگشت')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(c, true),
+                      child: const Text('تأیید'))
+                ]));
+    if (ok == true) await send('accept', request['id'], {'roles': roles});
+  }
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+      title: Text('انتقال مالکیت • ${request["name"]}'),
+      subtitle: Wrap(children: [
+        if (request['incoming'] && !request['accepted'])
+          TextButton(
+              onPressed: () => accept(context),
+              child: const Text('بررسی همکاران و پذیرش')),
+        if (request['accepted']) const Text('منتظر بررسی مدیریت'),
+        TextButton(
+            onPressed: () => send('cancel', request['id'], {}),
+            child: const Text('لغو انتقال'))
+      ]));
 }

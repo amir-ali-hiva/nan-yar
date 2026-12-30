@@ -42,6 +42,8 @@ Dependencies are Gate A and approved policy ownership. Covers H08 M01 M07 M08 M0
 
 ### 1.2 Identity, business administration and privacy
 
+Transfer requests now support reauthentication, roster decisions and administrative verification. Document storage, transfer race testing and historical aggregate reporting remain open.
+
 Depends on 1.1. Covers H02 H03 H09 H10 M05 M07 and D41–52, D106–116.
 
 - Deliver verification, invitations, explicit business context, configurable membership limits, suspension, exit and atomic transfer with roster review and management periods. Add scoped administrator roles, support cases and reasoned decisions.

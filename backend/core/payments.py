@@ -297,6 +297,8 @@ class Payments(APIView):
             Purchase.objects.select_for_update(), pk=pk, window__isnull=True
         )
         customer = item.customer_id == request.user.pk
+        if not customer and item.period != item.business.period:
+            raise PermissionDenied()
         if action in (
             "correct",
             "approve_correction",

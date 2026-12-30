@@ -27,6 +27,7 @@ class Command(BaseCommand):
                     area=["یوسف‌آباد", "فاطمی", "امیرآباد"][i],
                     pickup="نشانی آزمایشی، پلاک ۱۰",
                     approved=True,
+                    response_minutes=20 if kind == "home" else 10,
                 ),
             )
             user, _ = User.objects.get_or_create(username=f"0900000000{i + 1}")

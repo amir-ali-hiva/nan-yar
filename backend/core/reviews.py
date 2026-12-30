@@ -31,14 +31,17 @@ from .workflow import require
 
 
 def summaries(shops, policy):
-    result = {shop.pk: {"comments": []} for shop in shops}
+    result = {shop.pk: {"comments": [], "period": shop.period} for shop in shops}
     qs = Review.objects.filter(
         purchase__business_id__in=result.keys(), withdrawn=False, invalid=False
     )
     for metric in ("quality", "service"):
         users = defaultdict(lambda: defaultdict(list))
         for row in (
-            qs.filter(product__isnull=metric == "service")
+            qs.filter(
+                product__isnull=metric == "service",
+                purchase__period=F("purchase__business__period"),
+            )
             .values("purchase__business_id", "purchase__customer_id", "purchase_id")
             .annotate(score=Avg("stars"))
         ):
@@ -71,6 +74,7 @@ def summaries(shops, policy):
         result[r.purchase.business_id]["comments"].append(
             dict(
                 id=r.pk,
+                previous=r.purchase.period != result[r.purchase.business_id]["period"],
                 badge="partial"
                 if hasattr(r.purchase, "shortfall") and r.purchase.state == "completed"
                 else "not_delivered"
@@ -247,7 +251,10 @@ class Feedback(APIView):
             role__in=["owner", "manager"],
             active=True,
         )
-        if review.purchase.customer_id == request.user.pk:
+        if (
+            review.purchase.period != review.purchase.business.period
+            or review.purchase.customer_id == request.user.pk
+        ):
             raise PermissionDenied()
         policy = BookingPolicy.current()
         if reply:

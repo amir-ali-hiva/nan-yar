@@ -57,6 +57,7 @@ class ReviewSummary extends StatelessWidget {
                   subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (r['previous'] == true) const Text('مدیریت قبلی'),
                         Text(labels['badge_${r["badge"]}'] ?? ''),
                         Text(r['text']),
                         if (r['edited']) Text('ویرایش ${when(r["updated"])}'),
@@ -73,13 +74,15 @@ class ReviewSummary extends StatelessWidget {
                                   onPressed: () =>
                                       act(context, r, 'report_reply'),
                                   child: const Text('گزارش پاسخ')),
-                            if (manage)
+                            if (manage && r['previous'] != true)
                               TextButton(
                                   onPressed: () => act(context, r, 'reply'),
                                   child: Text(r['reply'] == null
                                       ? 'پاسخ رسمی'
                                       : 'ویرایش پاسخ')),
-                            if (manage && r['reply'] != null)
+                            if (manage &&
+                                r['previous'] != true &&
+                                r['reply'] != null)
                               TextButton(
                                   onPressed: () =>
                                       act(context, r, 'delete_reply'),
