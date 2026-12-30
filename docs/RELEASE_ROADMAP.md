@@ -118,6 +118,8 @@ D65–68 buyer moderation tests cover text-only scope, non-renewal, appeal expir
 
 D86–87 channel accounting tested under competing demand on PostgreSQL. Reconcile physical counts during the pilot.
 
+D85 category policy and seller overrides tested. Validate pilot ranges and handover alternatives before acceptance.
+
 ## P2 — Release qualification
 
 | Gate | Required evidence |

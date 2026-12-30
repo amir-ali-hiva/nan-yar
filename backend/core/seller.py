@@ -53,6 +53,19 @@ class ProductInput(s.ModelSerializer):
         child=s.CharField(max_length=60), required=False, max_length=20
     )
 
+    def validate(self, attrs):
+        category = attrs.get("bread_type", getattr(self.instance, "bread_type", None))
+        if category and category.fresh_default:
+            minutes = attrs.get(
+                "fresh_minutes", getattr(self.instance, "fresh_minutes", None)
+            )
+            if minutes is not None and not category.permits(minutes):
+                raise s.ValidationError(
+                    {"fresh_minutes": "زمان تازگی خارج از محدودهٔ نوع نان است"}
+                )
+            attrs["fresh_minutes"] = minutes or category.fresh_default
+        return attrs
+
     def validate_alternatives(self, value):
         return list(dict.fromkeys(value))
 
@@ -83,7 +96,7 @@ class BatchInput(s.Serializer):
     available = s.IntegerField(min_value=0, max_value=10000)
     produced = s.IntegerField(min_value=1, max_value=10000, required=False)
     baked = s.DateTimeField(required=False)
-    minutes = s.IntegerField(min_value=1, max_value=1440)
+    minutes = s.IntegerField(min_value=1, max_value=1440, required=False)
 
 
 class WindowInput(s.Serializer):
@@ -334,7 +347,16 @@ class Manage(APIView):
                 Product, pk=info["product"], business=shop, active=True
             )
             baked = info.get("baked", now)
-            fresh_until = baked + timedelta(minutes=info["minutes"])
+            category = product.bread_type
+            limit = product.fresh_minutes or (category and category.fresh_default)
+            minutes = info.get("minutes", limit)
+            require(minutes and 1 <= minutes <= 1440, "مهلت تازگی لازم است")
+            if category and category.fresh_default:
+                require(
+                    category.permits(minutes) and minutes == limit,
+                    "مهلت تازگی محصول را بررسی کنید",
+                )
+            fresh_until = baked + timedelta(minutes=minutes)
             produced = info.get("produced", info["available"])
             require(
                 produced > 0

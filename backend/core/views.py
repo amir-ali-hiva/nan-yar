@@ -698,9 +698,11 @@ class Dashboard(APIView):
                     ),
                     name=m.business.name,
                     role=m.role,
-                    bread_types=list(BreadType.objects.values("id", "name"))
-                    if m.business.kind == "subsidized"
-                    else [],
+                    bread_types=list(
+                        BreadType.objects.values(
+                            "id", "name", "fresh_min", "fresh_default", "fresh_max"
+                        )
+                    ),
                     membership=m.pk,
                     coverage=dict(
                         public=m.business.visibility == "D",

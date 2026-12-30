@@ -120,6 +120,13 @@ class ShopControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final subsidized = shop['kind'] == 'subsidized';
+    Json? category(int? id) {
+      for (final k in shop['bread_types']) {
+        if (k['id'] == id) return k;
+      }
+      return null;
+    }
+
     Future<void> product([Json? p]) async {
       final data = await collect(
           context,
@@ -134,14 +141,15 @@ class ShopControls extends StatelessWidget {
           numeric: {'price', 'units'},
           initial: p);
       if (data != null &&
-          p == null &&
-          subsidized &&
+          p?['bread_type_id'] == null &&
           shop['bread_types'].isNotEmpty) {
         if (!context.mounted) return;
         final kind = await showDialog<int>(
             context: context,
             builder: (c) => SimpleDialog(
-                    title: const Text('نوع نان برای سهمیه و جبران'),
+                    title: Text(subsidized
+                        ? 'نوع نان برای سهمیه و جبران'
+                        : 'نوع نان و زمان تازگی'),
                     children: [
                       for (final k in shop['bread_types'])
                         SimpleDialogOption(
@@ -150,6 +158,19 @@ class ShopControls extends StatelessWidget {
                     ]));
         if (kind == null) return;
         data['bread_type'] = kind;
+      }
+      final k = category(data?['bread_type'] ?? p?['bread_type_id']);
+      if (data != null && !subsidized && k?['fresh_default'] != null) {
+        if (!context.mounted) return;
+        final limit = await collect(context, 'تازگی محصول', {
+          'fresh_minutes': 'دقیقه بین ${k!["fresh_min"]} و ${k["fresh_max"]}'
+        }, numeric: {
+          'fresh_minutes'
+        }, initial: {
+          'fresh_minutes': p?['fresh_minutes'] ?? k['fresh_default']
+        });
+        if (limit == null) return;
+        data.addAll(limit);
       }
       if (data != null)
         await submit('products', {...data, if (p != null) 'id': p['id']});
@@ -209,7 +230,8 @@ class ShopControls extends StatelessWidget {
         'produced': 'تعداد کل پخت',
         if (!shared) 'available': 'تعداد سهم آنلاین',
         'age': 'چند دقیقه از پایان پخت گذشته؟',
-        'minutes': 'مهلت تازگی از زمان پخت (دقیقه)'
+        if (category(p['bread_type_id'])?['fresh_default'] == null)
+          'minutes': 'مهلت تازگی از زمان پخت (دقیقه)'
       }, numeric: {
         'available',
         'produced',

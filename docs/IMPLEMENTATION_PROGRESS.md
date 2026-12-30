@@ -60,6 +60,10 @@ Migration 0031 adds reasoned moderation of buyer evaluations, one extra text-onl
 
 New batches record production, completion, channel split and walk-in sales. Legacy production totals remain unknown. Seller changes record actor and period. PostgreSQL passed 85 tests including competing online and walk-in demand. SQLite passed 81 with 4 lock tests skipped. Dart analysis clean and Flutter passed 10. Physical seller entry and network failure recovery remain unverified.
 
+## P1 category freshness (0033)
+
+Optional ordered limits in the admin, product override in seller controls and enforcement for new batches and production scheduling. PostgreSQL 86 passed, SQLite 82 passed and four lock tests skipped, Flutter 10 passed and Dart analysis clean. Alternative window suggestions and real category values remain open.
+
 ## Earlier P1.2 delivery coverage
 
 The controlled-test increment for D105–110 is complete through migration 0021. The wider P1.2 gate remains open. Work resumed from f1c4909 with migration 0020 already committed and an otherwise clean tree.

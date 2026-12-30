@@ -1355,6 +1355,48 @@ class WorkflowTests(APITestCase):
             self.change(update, "delay_cancel", reason="Late").status_code, 409
         )
 
+    def test_category_freshness(self):
+        from django.core.exceptions import ValidationError
+
+        from .models import BreadType
+
+        category = BreadType(name="Bread", fresh_min=30, fresh_default=70, fresh_max=60)
+        with self.assertRaises(ValidationError):
+            category.full_clean()
+        category.fresh_default = 50
+        category.save()
+        self.client.force_authenticate(self.owner)
+        path = f"/api/v1/seller/{self.shop.pk}/"
+
+        def save(**fields):
+            return self.client.post(
+                path + "products", dict(id=self.p.pk, **fields), format="json"
+            ).status_code
+
+        self.assertEqual(save(bread_type=category.pk), 200)
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.fresh_minutes, 50)
+        self.assertEqual(save(fresh_minutes=61), 400)
+        self.assertEqual(save(fresh_minutes=30), 200)
+        data = dict(product=self.p.pk, available=1)
+        self.assertEqual(
+            self.client.post(
+                path + "batches", dict(**data, minutes=60), format="json"
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            self.client.post(path + "batches", data, format="json").status_code, 200
+        )
+        batch = Batch.objects.latest("pk")
+        self.assertEqual(batch.fresh_until - batch.baked, timedelta(minutes=30))
+        category.fresh_min = 40
+        category.save()
+        self.assertEqual(
+            self.client.post(path + "batches", data, format="json").status_code, 409
+        )
+        self.assertEqual(save(fresh_minutes=None), 200)
+
     def test_batch_channels_and_retry(self):
         from .models import SellerChange
 

@@ -174,6 +174,36 @@ class Membership(m.Model):
 
 
 class BreadType(m.Model):
+    fresh_min = m.PositiveSmallIntegerField(null=True, blank=True)
+    fresh_default = m.PositiveSmallIntegerField(null=True, blank=True)
+    fresh_max = m.PositiveSmallIntegerField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            m.CheckConstraint(
+                condition=Q(
+                    fresh_min__isnull=True,
+                    fresh_default__isnull=True,
+                    fresh_max__isnull=True,
+                )
+                | Q(
+                    fresh_min__isnull=False,
+                    fresh_default__isnull=False,
+                    fresh_max__isnull=False,
+                    fresh_min__gte=1,
+                    fresh_default__gte=F("fresh_min"),
+                    fresh_default__lte=F("fresh_max"),
+                    fresh_max__lte=1440,
+                ),
+                name="ordered_freshness_limits",
+            )
+        ]
+
+    def permits(self, minutes):
+        return self.fresh_default is None or (
+            minutes is not None and self.fresh_min <= minutes <= self.fresh_max
+        )
+
     name = m.CharField(max_length=100, unique=True)
     daily_limit = m.PositiveSmallIntegerField(null=True, blank=True)
 

@@ -89,6 +89,10 @@ def schedule(shop, products, amounts, slot_id, transport, now):
             duration > timedelta() and product.fresh_minutes,
             "مدت پخت و تازگی را تنظیم کنید",
         )
+        require(
+            not product.bread_type or product.bread_type.permits(product.fresh_minutes),
+            "مهلت تازگی محصول را بررسی کنید",
+        )
         resource = product.resource or "default"
         end = resource_end.get(resource, latest)
         busy = Work.objects.filter(
