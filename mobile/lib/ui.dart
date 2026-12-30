@@ -23,6 +23,14 @@ String when(String stamp) {
 }
 
 const labels = {
+  'request_refund': 'درخواست بازپرداخت',
+  'finance_requested': 'در انتظار پاسخ فروشنده',
+  'finance_offered': 'در انتظار موافقت مشتری',
+  'accept_refund': 'درخواست بازپرداخت پذیرفته شد',
+  'offer_refund': 'پیشنهاد مبلغ کمتر',
+  'accept_offer': 'پیشنهاد فروشنده پذیرفته شد',
+  'refund_review': 'ارجاع بازپرداخت به پشتیبانی',
+  'refund_reviewed': 'نتیجه بررسی بازپرداخت',
   'pickup_reminder': 'زمان مراجعه نزدیک است',
   'work_reminder': 'زمان شروع پخت نزدیک است',
   'work_unconfirmed': 'شروع پخت تأیید نشده است؛ احتمال تأخیر وجود دارد',

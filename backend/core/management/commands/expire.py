@@ -10,7 +10,7 @@ from core.models import (
     Session,
     StockReview,
 )
-from core.payments import expire_corrections
+from core.payments import expire_corrections, refer_due_refunds
 from core.workflow import expire, flag_quality, process_attendance, timeout_cancel
 from django.core.management.base import BaseCommand
 from django.db import transaction
@@ -24,6 +24,7 @@ class Command(BaseCommand):
         sweep(now)
         process_attendance(now)
         expire_corrections(now)
+        refer_due_refunds(now)
         due = Purchase.objects.filter(
             state__in=["pending", "reserved"], deadline__lte=now
         )

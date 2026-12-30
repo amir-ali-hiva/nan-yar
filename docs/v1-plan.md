@@ -1,12 +1,11 @@
 # NanYar V1 implementation plan
 
-The project brief and [126 confirmed decisions](decisions.md) define the scope. The owner approved starting implementation. The planning defaults below remain distinct from individually confirmed decisions. See the [implementation status](../README.md) for what works today.
+The project brief and [127 confirmed decisions](decisions.md) define the scope. The owner approved starting implementation. The planning defaults below remain distinct from individually confirmed decisions. See the [implementation status](../README.md) for what works today.
 
 ## Open decisions with proposed defaults
 
 | Area | Recommendation | Why it matters |
 | --- | --- | --- |
-| Refund authority, unanswered question 127 | Let the seller accept or offer a partial amount. Require customer agreement to a counteroffer. Let either side escalate disagreement to support. Escalate after 48 hours without a seller response. Track a support decision separately from actual repayment. | NanYar cannot move funds in V1. A recorded obligation must never imply that the customer received money. |
 | Pilot footprint and cost | Start in one city with a small group covering all three seller categories. Keep city, geography and seller eligibility configurable. Confirm participating sellers, support coverage, peak demand and a monthly operating budget before committing to providers. | Capacity releases and push traffic determine peak load and variable cost. |
 | Subsidized reservations | Configure quotas, maximum online share and penalty tiers per pilot policy before activation. Run the proposed limits against real shift schedules. Avoid imposing illustrative figures as nationwide rules. | A short shift may leave no valid windows once lead time and grace periods are applied. |
 | Production and delivery | Validate freshness, preparation durations, coverage, fees and opening hours with each seller. Reject impossible configurations and show the constraint to the seller. | A delivery route may consume the entire freshness allowance. |

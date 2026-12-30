@@ -43,7 +43,7 @@ Use a separate customer number such as `09000000009`. The bakery reservation own
 6. An owner can invite a manager or operator from the team section. Sign in with the invited synthetic number and accept in the account tab. Assign an operator from an active delivery order. Refresh the second client after any membership change.
 7. Sellers can record collection separately from delivery. Customers can confirm or contest receipts and submit service and product reviews after handover. Review text flagged by configured terms or basic contact detection awaits admin review.
 
-Receipt corrections retain the initial report. Check the original and proposed amounts before approving. An active dispute requires support review. Use the refund controls only to record an already agreed external obligation. Report repayment separately. Customer confirmation is independent. Question 127 remains open for negotiation and authority rules.
+Receipt corrections retain the initial report. Check the original and proposed amounts before approving. An active dispute requires support review. Customers may request a refund from a receipt. The owner or manager may accept it or offer less. Only the buyer can accept that offer. Either side can refer the case to support. Run `expire` to refer unanswered requests at 48 hours. Record support findings in Refund reviews in the MFA console. Report external repayment and confirm receipt separately. Sellers may also record an existing external obligation.
 
 ### Ownership change
 
@@ -93,4 +93,4 @@ Run `./scripts/build-release.ps1 -ApiUrl $ApprovedHttpsEndpoint` on Windows with
 
 ## Release gaps
 
-Outstanding work includes photo uploads, mapped discovery, delay replanning and alternative resources, production-backed substitutions, courier correction requests, financial evidence and refund escalation, moderation appeals and escalation, penalties, delivery reminders, production integrations, broader admin controls, final branding, device testing and deployment rehearsals. Do not launch the pilot from this build.
+Outstanding work includes photo uploads, mapped discovery, delay replanning and alternative resources, production-backed substitutions, courier correction requests, financial evidence, moderation appeals and escalation, penalties, delivery reminders, production integrations, broader admin controls, final branding, device testing and deployment rehearsals. Do not launch the pilot from this build.

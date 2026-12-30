@@ -602,6 +602,10 @@ class AdjustmentDispute(m.Model):
 
 
 class Refund(m.Model):
+    requested = m.PositiveBigIntegerField(null=True)
+    offered = m.PositiveBigIntegerField(null=True)
+    responded = m.DateTimeField(null=True)
+    agreed = m.DateTimeField(null=True)
     receipt = m.ForeignKey(Receipt, m.PROTECT, related_name="refunds")
     reporter = m.ForeignKey(User, m.PROTECT)
     amount = m.PositiveBigIntegerField()
@@ -813,5 +817,24 @@ class Delivery(m.Model):
         constraints = [
             m.UniqueConstraint(
                 fields=["notice", "channel"], name="one_delivery_per_channel"
+            )
+        ]
+
+
+class RefundReview(m.Model):
+    refund = m.ForeignKey(Refund, m.PROTECT, related_name="reviews")
+    actor = m.ForeignKey(User, m.PROTECT, null=True, related_name="+")
+    reason = m.CharField(max_length=500)
+    opened = m.DateTimeField(auto_now_add=True)
+    decision = m.CharField(max_length=500, blank=True)
+    reviewer = m.ForeignKey(User, m.PROTECT, null=True, related_name="+")
+    resolved = m.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(
+                fields=["refund"],
+                condition=Q(resolved=None),
+                name="one_active_refund_review",
             )
         ]

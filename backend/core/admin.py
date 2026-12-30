@@ -37,6 +37,7 @@ from .models import (
     Purchase,
     Receipt,
     Refund,
+    RefundReview,
     Reply,
     ReplyRevision,
     Review,
@@ -624,3 +625,23 @@ class DeliveryAdmin(History):
         "finished",
     )
     list_filter = ("status", "channel")
+
+
+@admin.register(RefundReview, site=site)
+class RefundReviewAdmin(DisputeAdmin):
+    readonly_fields = ("refund", "actor", "reason", "opened", "reviewer", "resolved")
+    list_display = ("refund", "opened", "actor", "reviewer", "resolved")
+
+    def get_object(self, request, object_id, from_field=None):
+        obj = super().get_object(request, object_id, from_field)
+        if obj and request.method == "POST":
+            Refund.objects.select_for_update().get(pk=obj.refund_id)
+            return RefundReview.objects.select_for_update().get(pk=obj.pk)
+        return obj
+
+    def save_model(self, request, obj, form, change):
+        from .payments import notify
+
+        super().save_model(request, obj, form, change)
+        if obj.resolved:
+            notify(obj.refund.receipt, request.user, "refund_reviewed")

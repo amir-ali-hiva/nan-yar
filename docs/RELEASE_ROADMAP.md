@@ -8,7 +8,6 @@
 
 | Owner | Decision or input | Needed before |
 |---|---|---|
-| Product and support | Resolve question 127 on external refund authority, counteroffers, escalation and timeouts. The plan's 48 hours remains a proposal. Preserve the distinction between an obligation and confirmed repayment | Final refund rules and acceptance tests |
 | Operations and sellers | Select pilot city and participating sellers in all three categories, representative shifts, release traffic, capacity shares, quotas, penalty tiers, delivery buffers and quality limits | Configuration sign-off and load targets |
 | Privacy and support | Approve evidence access, historical address retention, deletion, exceptional access, reviewer duties, urgent coverage and escalation ownership | Live personal data, verification documents or disputes |
 | Platform and product | Confirm package ID, signing custody, environments, hosting, budget, push and map availability on target networks with and without Google services | Release build and provider trials |
@@ -75,9 +74,9 @@ Depends on 1.1–1.2. Can proceed alongside 1.3. Covers H04 H05 H10 M02–M05 an
 
 ### 1.5 Collections, corrections and external refunds
 
-Original reports, linked adjustments and external obligation tracking are available for synthetic testing. Question 127 remains open by owner choice. No negotiation or seller-response timeout has been adopted.
+Original reports, linked adjustments and external obligation tracking are available for synthetic testing. D127 is approved. Verify lower offers, explicit buyer agreement, referral by either party and the exact 48-hour seller timeout separately from repayment.
 
-Depends on 1.1–1.2 and delivery identities in 1.4. Resolve question 127 before finalizing refund authority. Covers H10 H11 and D119–126.
+Depends on 1.1–1.2 and delivery identities in 1.4. Covers H10 H11 and D119–127.
 
 - Separate courier payment recording from address access and delivery. Implement original receipt plus immutable linked adjustments under [ADR 0001](adr/0001-payment-corrections.md), versioned receipts, evidence, dispute review and seller reporting. Track refunds separately.
 - Accept with parallel reports, duplicate submissions, mismatched amounts, self-approval prevention, active disputes requiring support, rejection, 12-hour reminder, 24-hour timeout and 48-hour undelivered escalation. Unchanged portions keep their deadlines. Reconcile each report to original plus approved adjustments. Silence cannot confirm payment or repayment.
@@ -91,7 +90,7 @@ Depends on 1.1–1.4 for identity and event attribution. Integrate finance repor
 - Add eligible failure events, period-specific metrics, product averages, sorting, badges, edit timestamps, official replies, reporting, correction rights, appeal independence and private complaint queues. Expose seller performance, stock shortfalls, expiry, exceptional access and support aging.
 - Accept with repeated ratings by one account, threshold crossings, changed ownership between order and handover, service-only eligibility, text-only suppression, anonymous display, reply edit/delete permissions and reviewer separation. Verify historical withdrawal via pagination.
 
-**Gate B.** Link every D1–126 row in the audit to an accepted scenario, automated result or explicit owner-approved deviation. Require customer, operator, manager, owner, courier and administrator journeys against the same staging API. Resolve all High findings and record any residual Medium or Low risk with an owner and review date.
+**Gate B.** Link every D1–127 row in the audit to an accepted scenario, automated result or explicit owner-approved deviation. Require customer, operator, manager, owner, courier and administrator journeys against the same staging API. Resolve all High findings and record any residual Medium or Low risk with an owner and review date.
 
 P1.2 verification now includes multi-session logout and a foreground dialog test. Check propagation latency on pilot networks.
 
@@ -103,7 +102,9 @@ P1.3 rescheduling shows the resulting cancellation deadline and checks late-stat
 
 P1.1 has local outbox and reminder verification through 0025. Live push provider selection, receipts, callback deduplication and outage tests remain open.
 
-P1.5 reports reconcile approved corrections and separate previous management. Financial evidence and refund authority remain open.
+P1.5 reports reconcile approved corrections and separate previous management. Financial evidence remains open.
+
+D127 checks include a duplicate request, direct agreement, lower offer, explicit acceptance, referral by either participant, exact timeout, repeated sweeps and the separation between support findings and money received.
 
 ## P2 — Release qualification
 

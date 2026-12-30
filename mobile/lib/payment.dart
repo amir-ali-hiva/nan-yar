@@ -64,7 +64,10 @@ class PaymentPanel extends StatelessWidget {
 
   Future<void> propose(BuildContext context, bool refund) async {
     final input = await ask(
-        context, refund ? 'بازپرداخت توافق‌شده' : 'مبلغ صحیح کل رسید',
+        context,
+        refund
+            ? (seller ? 'بازپرداخت توافق‌شده' : 'درخواست بازپرداخت')
+            : 'مبلغ صحیح کل رسید',
         hint: 'تومان');
     if (input == null || !context.mounted) return;
     final amount = int.tryParse(latin(input));
@@ -76,11 +79,30 @@ class PaymentPanel extends StatelessWidget {
     final reason = await ask(context, 'علت',
         numeric: false, hint: 'اطلاعات بانکی را وارد نکنید');
     if (reason == null || reason.isEmpty) return;
-    await send(refund ? 'refund' : 'correct', {
+    await send(refund ? (seller ? 'refund' : 'request_refund') : 'correct', {
       'amount': amount,
       'reason': reason,
       if (refund) 'request_id': const Uuid().v4()
     });
+  }
+
+  Future<void> counteroffer(BuildContext context, Json refund) async {
+    final input = await ask(context, 'پیشنهاد مبلغ کمتر', hint: 'تومان');
+    if (input == null || !context.mounted) return;
+    final amount = int.tryParse(latin(input));
+    if (amount == null || amount <= 0 || amount >= refund['requested']) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('مبلغ باید مثبت و کمتر از درخواست باشد')));
+      return;
+    }
+    await send('offer_refund', {'id': refund['id'], 'amount': amount});
+  }
+
+  Future<void> escalate(BuildContext context, int id) async {
+    final reason = await ask(context, 'علت ارجاع به پشتیبانی',
+        numeric: false, hint: 'اطلاعات بانکی را وارد نکنید');
+    if (reason != null && reason.trim().isNotEmpty)
+      await send('escalate_refund', {'id': id, 'reason': reason});
   }
 
   Widget action(BuildContext context, String key, String text, int id) =>
@@ -132,17 +154,48 @@ class PaymentPanel extends StatelessWidget {
               onPressed: busy ? null : () => dispute(context, c['adjustment']),
               child: const Text('اعتراض به بخش اصلاح‌شده')),
       ],
+      if (!seller)
+        TextButton(
+            onPressed: busy ? null : () => propose(context, true),
+            child: const Text('درخواست بازپرداخت')),
       for (final r in receipt['refunds']) ...[
         Text(
             'بازپرداخت خارج از برنامه • ${money(r["amount"])} • ${r["reason"]}'),
         Text(labels['finance_${r["status"]}'] ?? 'در انتظار بررسی'),
-        if (manager && r['status'] == 'pending')
-          action(context, 'report_refund', 'وجه را بازگرداندم', r['id']),
-        if (!seller && r['status'] == 'reported')
-          Wrap(children: [
-            action(context, 'confirm_refund', 'وجه را دریافت کردم', r['id']),
-            action(context, 'dispute_refund', 'اعتراض به بازپرداخت', r['id'])
-          ])
+        if (r['requested'] != null)
+          Text('درخواست اولیه • ${money(r["requested"])}'),
+        if (r['offered'] != null)
+          Text('پیشنهاد فروشنده • ${money(r["offered"])}'),
+        for (final decision in r['decisions'] ?? [])
+          Text('نتیجه پشتیبانی • $decision'),
+        if (r['review'] == true)
+          const Text('در حال بررسی پشتیبانی')
+        else ...[
+          if (r['respond_by'] != null && (r['decisions'] ?? []).isEmpty)
+            Text('مهلت پاسخ فروشنده • ${when(r["respond_by"])}'),
+          if (manager && r['status'] == 'requested')
+            Wrap(children: [
+              action(
+                  context, 'accept_refund', 'پذیرش درخواست بازپرداخت', r['id']),
+              TextButton(
+                  onPressed: busy ? null : () => counteroffer(context, r),
+                  child: const Text('پیشنهاد مبلغ کمتر'))
+            ]),
+          if (!seller && r['status'] == 'offered')
+            action(context, 'accept_offer',
+                'پذیرش پیشنهاد ${money(r["offered"])}', r['id']),
+          if ((manager || !seller) && r['status'] != 'confirmed')
+            TextButton(
+                onPressed: busy ? null : () => escalate(context, r['id']),
+                child: const Text('ارجاع اختلاف به پشتیبانی')),
+          if (manager && r['status'] == 'pending')
+            action(context, 'report_refund', 'وجه را بازگرداندم', r['id']),
+          if (!seller && ['reported', 'disputed'].contains(r['status']))
+            Wrap(children: [
+              action(context, 'confirm_refund', 'وجه را دریافت کردم', r['id']),
+              action(context, 'dispute_refund', 'اعتراض به بازپرداخت', r['id'])
+            ])
+        ]
       ],
       if (seller)
         Wrap(children: [

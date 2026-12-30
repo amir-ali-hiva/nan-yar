@@ -298,6 +298,8 @@ This amendment supersedes every real SMS requirement below, including decisions 
 
 126. In V1 the seller returns funds outside NanYar. Track full and partial refunds separately from payment corrections. Record the amount and reason, then track the refund as pending payment, awaiting customer confirmation after the seller reports payment, confirmed by the customer, disputed or under support review. Sellers may attach supporting evidence. Notify the customer and allow confirmation or dispute. Refer disputes to support.
 
+127. A customer may request a refund. The seller may accept or offer a lower amount. A counteroffer requires explicit customer acceptance. Either party may refer a disagreement to support. Refer unanswered requests automatically after 48 hours without seller response. The actual repayment takes place outside NanYar. Record it and obtain customer confirmation separately from any agreement or support finding.
+
 ## Approval
 
-The owner approved starting implementation of the [V1 plan](v1-plan.md). Question 127 was not individually answered. Its proposed refund policy remains labeled as a planning assumption.
+The owner approved starting implementation of the [V1 plan](v1-plan.md). The owner subsequently approved decision 127 during implementation.

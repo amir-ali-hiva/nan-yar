@@ -20,6 +20,7 @@ from .models import (
     Purchase,
     Receipt,
     Refund,
+    RefundReview,
 )
 from .workflow import require
 
@@ -121,6 +122,115 @@ def support_decide(pk, actor, approve):
     return True
 
 
+def refer_refund(refund, actor, reason):
+    case, created = RefundReview.objects.get_or_create(
+        refund=refund, resolved=None, defaults=dict(actor=actor, reason=reason)
+    )
+    if created:
+        notify(refund.receipt, actor, "refund_review")
+    return case
+
+
+def overdue(refund, now):
+    if (
+        refund.status == "requested"
+        and now >= refund.created + timedelta(hours=48)
+        and not refund.reviews.exists()
+    ):
+        refer_refund(refund, None, "مهلت پاسخ فروشنده پایان یافت")
+        return True
+    return False
+
+
+def refer_due_refunds(now):
+    due = Refund.objects.filter(
+        status="requested", created__lte=now - timedelta(hours=48), reviews__isnull=True
+    )
+    for pk in due.values_list("pk", flat=True).iterator():
+        with transaction.atomic():
+            overdue(Refund.objects.select_for_update().get(pk=pk), now)
+
+
+def negotiate(receipt, user, role, customer, action, data, now):
+    if not customer and role not in ("owner", "manager"):
+        raise PermissionDenied()
+    if action == "request_refund":
+        if not customer:
+            raise PermissionDenied()
+        key = s.UUIDField().run_validation(data.get("request_id"))
+        amount = s.IntegerField(min_value=1, max_value=10**11).run_validation(
+            data.get("amount")
+        )
+        reason = s.CharField(max_length=500).run_validation(data.get("reason"))
+        prior = Refund.objects.filter(request_id=key).first()
+        if prior:
+            require(
+                prior.receipt_id == receipt.pk
+                and prior.requested == amount
+                and prior.reason == reason
+                and prior.reporter_id == user.pk,
+                "شناسه تکراری است",
+            )
+            return
+        require(
+            amount + sum(r.amount for r in receipt.refunds.all()) <= effective(receipt),
+            "مجموع بازپرداخت بیش از مبلغ وصول است",
+        )
+        Refund.objects.create(
+            receipt=receipt,
+            reporter=user,
+            amount=amount,
+            requested=amount,
+            reason=reason,
+            request_id=key,
+            status="requested",
+        )
+    else:
+        pk = s.IntegerField(min_value=1).run_validation(data.get("id"))
+        refund = get_object_or_404(
+            Refund.objects.select_for_update(), receipt=receipt, pk=pk
+        )
+        if overdue(refund, now):
+            return
+        if action == "escalate_refund":
+            require(refund.status != "confirmed", "بازپرداخت تأیید شده است")
+            reason = s.CharField(max_length=500).run_validation(data.get("reason"))
+            refer_refund(refund, user, reason)
+            return
+        require(
+            not refund.reviews.filter(resolved=None).exists(),
+            "در انتظار بررسی پشتیبانی",
+        )
+        if (
+            action in ("accept_refund", "offer_refund")
+            and not customer
+            and refund.status == "requested"
+        ):
+            refund.responded = now
+            if action == "offer_refund":
+                amount = s.IntegerField(min_value=1).run_validation(data.get("amount"))
+                require(amount < refund.requested, "پیشنهاد باید کمتر از درخواست باشد")
+                refund.offered = amount
+                refund.status = "offered"
+            else:
+                refund.agreed = now
+                refund.status = "pending"
+        elif action == "accept_offer" and customer and refund.status == "offered":
+            refund.amount = refund.offered
+            refund.agreed = now
+            refund.status = "pending"
+        else:
+            raise PermissionDenied()
+        require(
+            refund.amount + sum(r.amount for r in receipt.refunds.exclude(pk=pk))
+            <= effective(receipt)
+            or refund.status == "offered",
+            "مبلغ وصول تغییر کرده است",
+        )
+        refund.save()
+    notify(receipt, user, action)
+
+
 def finance(item, user, action, data):
     customer = user.pk == item.customer_id
     role = None
@@ -135,6 +245,15 @@ def finance(item, user, action, data):
         role = member.role
     receipt = get_object_or_404(Receipt.objects.select_for_update(), purchase=item)
     now = timezone.now()
+    if action in (
+        "request_refund",
+        "accept_refund",
+        "offer_refund",
+        "accept_offer",
+        "escalate_refund",
+    ):
+        negotiate(receipt, user, role, customer, action, data, now)
+        return receipt
     if action in ("correct", "refund"):
         if customer:
             raise PermissionDenied()
@@ -167,6 +286,8 @@ def finance(item, user, action, data):
             if prior:
                 require(
                     prior.receipt_id == receipt.pk
+                    and prior.requested is None
+                    and prior.reporter_id == user.pk
                     and prior.amount == amount
                     and prior.reason == reason,
                     "شناسه تکراری است",
@@ -233,6 +354,10 @@ def finance(item, user, action, data):
         refund = get_object_or_404(
             Refund.objects.select_for_update(), receipt=receipt, pk=pk
         )
+        require(
+            not refund.reviews.filter(resolved=None).exists(),
+            "در انتظار بررسی پشتیبانی",
+        )
         if (
             action == "report_refund"
             and role in ("owner", "manager")
@@ -243,10 +368,12 @@ def finance(item, user, action, data):
         elif (
             action in ("confirm_refund", "dispute_refund")
             and customer
-            and refund.status == "reported"
+            and refund.status in ("reported", "disputed")
         ):
             refund.status = "confirmed" if action == "confirm_refund" else "disputed"
             refund.answered = now
+            if action == "dispute_refund":
+                refer_refund(refund, user, "اعتراض به بازپرداخت گزارش‌شده")
         else:
             raise PermissionDenied()
         refund.save()
@@ -277,8 +404,28 @@ def receipt_view(receipt):
         ],
         refunds=[
             {
-                k: getattr(r, k)
-                for k in ("id", "amount", "reason", "status", "reported", "answered")
+                **{
+                    k: getattr(r, k)
+                    for k in (
+                        "id",
+                        "amount",
+                        "reason",
+                        "status",
+                        "reported",
+                        "answered",
+                        "requested",
+                        "offered",
+                        "agreed",
+                        "responded",
+                    )
+                },
+                "respond_by": r.created + timedelta(hours=48)
+                if r.status == "requested"
+                else None,
+                "review": any(not case.resolved for case in r.reviews.all()),
+                "decisions": [
+                    case.decision for case in r.reviews.all() if case.resolved
+                ],
             }
             for r in receipt.refunds.all()
         ],
@@ -307,6 +454,11 @@ class Payments(APIView):
             "reject_correction",
             "dispute_adjustment",
             "refund",
+            "request_refund",
+            "accept_refund",
+            "offer_refund",
+            "accept_offer",
+            "escalate_refund",
             "report_refund",
             "confirm_refund",
             "dispute_refund",

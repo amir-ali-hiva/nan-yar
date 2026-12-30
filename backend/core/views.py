@@ -236,7 +236,7 @@ def purchases():
         "lines",
         "reviews",
         "receipt__corrections__adjustment__dispute",
-        "receipt__refunds",
+        "receipt__refunds__reviews",
         "work",
         "complaints",
     )

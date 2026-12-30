@@ -851,6 +851,110 @@ class WorkflowTests(APITestCase):
         self.member.save()
         self.assertEqual(self.client.get(path).status_code, 404)
 
+    def request_refund(self):
+        act = self.paid()
+        data = dict(request_id=str(uuid4()), amount=20, reason="Missing item")
+        self.assertEqual(act("request_refund", **data).status_code, 403)
+        self.client.force_authenticate(self.customer)
+        for _ in range(2):
+            rows = act("request_refund", **data).data["refunds"]
+            self.assertEqual(len(rows), 1)
+        return act, rows[0]["id"]
+
+    def test_counteroffer_requires_customer(self):
+        act, pk = self.request_refund()
+        self.assertEqual(act("accept_refund", id=pk).status_code, 403)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(act("offer_refund", id=pk, amount=20).status_code, 409)
+        offer = act("offer_refund", id=pk, amount=12).data["refunds"][0]
+        self.assertEqual(
+            (offer["amount"], offer["offered"], offer["status"]), (20, 12, "offered")
+        )
+        self.assertEqual(act("accept_offer", id=pk).status_code, 403)
+        self.assertEqual(act("report_refund", id=pk).status_code, 403)
+        self.client.force_authenticate(self.customer)
+        accepted = act("accept_offer", id=pk).data["refunds"][0]
+        self.assertEqual(
+            (accepted["amount"], accepted["requested"], accepted["status"]),
+            (12, 20, "pending"),
+        )
+        self.assertIsNone(accepted["reported"])
+        self.assertEqual(act("confirm_refund", id=pk).status_code, 403)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(act("report_refund", id=pk).status_code, 200)
+        self.client.force_authenticate(self.customer)
+        self.assertTrue(act("dispute_refund", id=pk).data["refunds"][0]["review"])
+
+    def test_seller_acceptance_and_manual_escalation(self):
+        act, pk = self.request_refund()
+        self.client.force_authenticate(self.owner)
+        accepted = act("accept_refund", id=pk).data["refunds"][0]
+        self.assertEqual(accepted["status"], "pending")
+        self.assertIsNone(accepted["reported"])
+        self.assertTrue(
+            act("escalate_refund", id=pk, reason="Need support").data["refunds"][0][
+                "review"
+            ]
+        )
+        self.assertEqual(act("report_refund", id=pk).status_code, 409)
+
+    def test_buyer_escalation(self):
+        act, pk = self.request_refund()
+        self.assertTrue(
+            act("escalate_refund", id=pk, reason="Disagreement").data["refunds"][0][
+                "review"
+            ]
+        )
+
+    def test_support_finding_is_not_payment(self):
+        from django.test import Client
+        from django_otp import DEVICE_ID_SESSION_KEY
+        from django_otp.plugins.otp_totp.models import TOTPDevice
+
+        from .models import Refund, RefundReview
+
+        act, pk = self.request_refund()
+        act("escalate_refund", id=pk, reason="Disagreement")
+        case = RefundReview.objects.get()
+        admin = User.objects.create_superuser("reviewer")
+        browser = Client()
+        browser.force_login(admin)
+        session = browser.session
+        session[DEVICE_ID_SESSION_KEY] = TOTPDevice.objects.create(
+            user=admin, name="test"
+        ).persistent_id
+        session.save()
+        path = f"/admin/core/refundreview/{case.pk}/change/"
+        self.assertEqual(
+            browser.post(path, {"decision": "Return to parties"}).status_code, 302
+        )
+        case.refresh_from_db()
+        self.assertEqual(case.reviewer, admin)
+        refund = Refund.objects.get()
+        self.assertIsNone(refund.agreed)
+        self.assertIsNone(refund.reported)
+        self.assertIsNone(refund.answered)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(
+            act("accept_refund", id=pk).data["refunds"][0]["status"], "pending"
+        )
+
+    def test_refund_48_hours(self):
+        from .models import Refund, RefundReview
+        from .payments import refer_due_refunds
+
+        act, pk = self.request_refund()
+        deadline = Refund.objects.get().created + timedelta(hours=48)
+        refer_due_refunds(deadline - timedelta(microseconds=1))
+        self.assertFalse(RefundReview.objects.exists())
+        for _ in range(2):
+            refer_due_refunds(deadline)
+        self.assertEqual(RefundReview.objects.count(), 1)
+        self.assertIsNone(RefundReview.objects.get().actor)
+        self.assertIsNone(Refund.objects.get().agreed)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(act("accept_refund", id=pk).status_code, 409)
+
     def test_receipt_history_and_refund(self):
         from .models import Adjustment, Receipt
 
