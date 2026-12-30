@@ -253,7 +253,7 @@ def purchases():
         "attendance",
     ).prefetch_related(
         "lines",
-        "reviews",
+        "reviews__decisions__appeal",
         "receipt__corrections__adjustment__dispute",
         "receipt__refunds__reviews",
         "work",
@@ -404,20 +404,28 @@ def show(item, user):
         "bakery_cancelled",
         "not_delivered",
         "stock_shortfall",
+        "delay_cancelled",
     ):
+        from .moderation import restrictions
+
+        policy = BookingPolicy.current()
         result["reviews"] = [
             {
-                key: getattr(r, key)
-                for key in (
-                    "id",
-                    "product_id",
-                    "stars",
-                    "text",
-                    "display_name",
-                    "published",
-                    "withdrawn",
-                    "revisions",
-                )
+                **restrictions(r, policy),
+                **{
+                    key: getattr(r, key)
+                    for key in (
+                        "id",
+                        "product_id",
+                        "stars",
+                        "text",
+                        "display_name",
+                        "published",
+                        "withdrawn",
+                        "revisions",
+                        "invalid",
+                    )
+                },
             }
             for r in item.reviews.all()
         ]

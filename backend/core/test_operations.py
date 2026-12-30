@@ -183,6 +183,7 @@ class Operations(APITestCase):
                 extension_minutes=30,
                 rating_threshold=5,
                 rating_days=7,
+                text_days=2,
                 edit_limit=2,
                 reply_days=14,
                 reply_edit_days=3,

@@ -31,6 +31,8 @@ from .models import (
     Invitation,
     Line,
     Membership,
+    ModerationAppeal,
+    ModerationDecision,
     ModerationTerm,
     Product,
     ProductionSlot,
@@ -160,12 +162,62 @@ site.register(ReviewRevision, History)
 site.register(ModerationTerm)
 
 
+class ReviewDecisionForm(forms.ModelForm):
+    rejection = forms.ChoiceField(
+        required=False,
+        choices=[
+            ("", "—"),
+            ("abuse", "توهین"),
+            ("privacy", "اطلاعات شخصی"),
+            ("advert", "تبلیغ"),
+            ("fraud", "ارزیابی جعلی"),
+            ("conflict", "تعارض منافع"),
+            ("manipulation", "دستکاری امتیاز"),
+        ],
+    )
+
+    class Meta:
+        model = Review
+        fields = ("published", "rejection")
+
+    def clean(self):
+        data = super().clean()
+        if bool(data.get("published")) == bool(data.get("rejection")):
+            raise forms.ValidationError("انتشار یا علت رد را انتخاب کنید")
+        return data
+
+
 @admin.register(Review, site=site)
 class Moderation(admin.ModelAdmin):
+    form = ReviewDecisionForm
+
+    def get_object(self, request, object_id, from_field=None):
+        obj = super().get_object(request, object_id, from_field)
+        if obj and request.method == "POST":
+            return self.model.objects.select_for_update().get(pk=obj.pk)
+        return obj
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and (
+            not isinstance(obj, Review) or not (obj.withdrawn or obj.invalid)
+        )
+
     def save_model(self, request, obj, form, change):
-        if obj.published and obj.text and not obj.first_publication:
-            obj.first_publication = timezone.now()
-        super().save_model(request, obj, form, change)
+        from .moderation import announce, reject
+
+        if isinstance(obj, Reply):
+            if obj.published and not obj.first_publication:
+                obj.first_publication = timezone.now()
+            return super().save_model(request, obj, form, change)
+        if obj.published:
+            if obj.text and not obj.first_publication:
+                obj.first_publication = timezone.now()
+                announce(obj)
+        else:
+            reason = form.cleaned_data["rejection"]
+            obj.invalid = reason in ("fraud", "conflict", "manipulation")
+            reject(obj, request.user, dict(form.fields["rejection"].choices)[reason])
+        obj.save(update_fields=["invalid", "published", "first_publication"])
 
     list_display = ("purchase", "product", "stars", "published", "withdrawn", "invalid")
     list_filter = ("published", "withdrawn", "invalid")
@@ -415,6 +467,7 @@ site.register(ReplyRevision, History)
 
 @admin.register(Reply, site=site)
 class ReplyAdmin(Moderation):
+    form = forms.ModelForm
     readonly_fields = (
         "review",
         "author",
@@ -649,3 +702,93 @@ class RefundReviewAdmin(DisputeAdmin):
         super().save_model(request, obj, form, change)
         if obj.resolved:
             notify(obj.refund.receipt, request.user, "refund_reviewed")
+
+
+@admin.register(ModerationDecision, site=site)
+class ModerationLog(History):
+    list_display = ("id", "review", "reviewer", "notified", "reason", "invalid")
+
+
+class AppealForm(forms.ModelForm):
+    class Meta:
+        model = ModerationAppeal
+        fields = ("outcome", "reason", "exception")
+
+    def clean(self):
+        data = super().clean()
+        if not data.get("outcome") or not data.get("reason"):
+            raise forms.ValidationError("نتیجه و علت الزامی است")
+        if self.instance.decision.reviewer_id == self.actor.pk:
+            if not self.actor.has_perm("core.senior_moderation") or not data.get(
+                "exception"
+            ):
+                raise forms.ValidationError(
+                    "بررسی مستقل یا مجوز ارشد با علت استثنا لازم است"
+                )
+            others = User.objects.filter(
+                is_active=True,
+                is_staff=True,
+                pk__in=TOTPDevice.objects.filter(confirmed=True).values("user_id"),
+            ).exclude(pk=self.actor.pk)
+            if any(u.has_perm("core.change_moderationappeal") for u in others):
+                raise forms.ValidationError("بررسی‌کننده مستقل در دسترس است")
+        return data
+
+
+@admin.register(ModerationAppeal, site=site)
+class AppealAdmin(admin.ModelAdmin):
+    list_display = ("decision", "opened", "reviewer", "outcome", "self_review")
+    list_filter = ("self_review", "outcome")
+    form = AppealForm
+    readonly_fields = (
+        "decision",
+        "explanation",
+        "opened",
+        "reviewer",
+        "resolved",
+        "self_review",
+    )
+
+    def get_form(self, request, obj=None, **kwargs):
+        base = super().get_form(request, obj, **kwargs)
+        return type("ReviewerForm", (base,), {"actor": request.user})
+
+    def get_object(self, request, object_id, from_field=None):
+        obj = super().get_object(request, object_id, from_field)
+        if obj and request.method == "POST":
+            return ModerationAppeal.objects.select_for_update().get(pk=obj.pk)
+        return obj
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and (
+            not obj or not obj.resolved
+        )
+
+    def save_model(self, request, obj, form, change):
+        from .moderation import announce
+        from .reviews import customer_notice
+
+        obj.reviewer = request.user
+        obj.self_review = request.user.pk == obj.decision.reviewer_id
+        obj.resolved = timezone.now()
+        review = Review.objects.select_for_update().get(pk=obj.decision.review_id)
+        if (
+            obj.outcome == "restore"
+            and not review.withdrawn
+            and review.decisions.latest("id") == obj.decision
+        ):
+            review.invalid = False
+            if review.text == obj.decision.content:
+                review.published = True
+                if review.text and not review.first_publication:
+                    review.first_publication = timezone.now()
+                    announce(review)
+            review.save(update_fields=["published", "invalid", "first_publication"])
+        super().save_model(request, obj, form, change)
+        customer_notice(review.purchase, request.user, "moderation_result")

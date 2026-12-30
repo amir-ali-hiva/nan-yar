@@ -23,6 +23,9 @@ String when(String stamp) {
 }
 
 const labels = {
+  'review_published': 'نظر تازه منتشر شد',
+  'moderated': 'نتیجه بررسی نظر در سفارش ثبت شد',
+  'moderation_result': 'نتیجه اعتراض به بررسی نظر',
   'production_risk': 'احتمال تأخیر در آماده‌سازی سفارش',
   'delay_cancelled': 'لغو به علت تأخیر فروشنده',
   'timing_proposed': 'پیشنهاد زمان جدید',

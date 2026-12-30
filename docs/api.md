@@ -87,3 +87,5 @@ Seller fulfillment accepts optional minimum in toman before delivery fees. Catal
 Versioned purchase actions accept timing_proposed or arrival_update with reason and delay_minutes from the later of now and the current promise. Before dispatch use accept_time or decline_time. The first proposed change has a 15-minute response window by default. delay_cancel requires a seller reason and is unavailable after dispatch. In-transit complaints have urgent priority. The stored promise is independent of transit ETA.
 
 Products accept alternatives as an array of compatible resource names. Supply resource when starting work. The server checks availability under the business lock and keeps original_start. A buffer shift is internal and does not change the buyer promise.
+
+POST `moderation/{decision}` with action correct or appeal and text. Customer history returns decisions and eligibility on each review. The MFA console requires a rejection category. Only the senior_moderation permission can permit a justified self-review when no other enabled MFA reviewer has change_moderationappeal. Filter moderation appeals by self_review for audit.

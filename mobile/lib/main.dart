@@ -1067,6 +1067,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     absorbing: busy,
                     child: ReviewForm(
                         order: row,
+                        challenge: (id, data) => run(() async {
+                              await api.call('moderation/$id', data);
+                              await load();
+                            }),
                         post: (data) => run(() async {
                               await api.call(
                                   'purchases/${row["id"]}/reviews', data);
@@ -1455,8 +1459,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                                     ? const Icon(Icons
                                                         .mark_email_unread_outlined)
                                                     : null,
-                                                title: Text(
-                                                    '${n["shop"]} • ${fa(n["number"])}'),
+                                                title: Text(n['number'] == null
+                                                    ? n['shop']
+                                                    : '${n["shop"]} • ${fa(n["number"])}'),
                                                 subtitle: Text(
                                                     '${labels[n["action"]] ?? "به‌روزرسانی"} • ${when(n["created"])}'))
                                         ]));

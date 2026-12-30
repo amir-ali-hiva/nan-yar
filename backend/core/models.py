@@ -49,6 +49,7 @@ class BookingPolicy(m.Model):
         default=5, validators=[MinValueValidator(1)]
     )
     rating_days = m.PositiveSmallIntegerField(default=7)
+    text_days = m.PositiveSmallIntegerField(default=2)
     edit_limit = m.PositiveSmallIntegerField(default=2)
     reply_days = m.PositiveSmallIntegerField(default=14)
     reply_edit_days = m.PositiveSmallIntegerField(default=3)
@@ -415,6 +416,7 @@ class Dispute(m.Model):
 
 
 class Review(m.Model):
+    corrected = m.DateTimeField(null=True, editable=False)
     first_publication = m.DateTimeField(null=True, editable=False)
     purchase = m.ForeignKey(Purchase, m.PROTECT, related_name="reviews")
     product = m.ForeignKey(Product, m.PROTECT, null=True)
@@ -878,4 +880,35 @@ class TimingChange(m.Model):
                 condition=Q(resolved=None),
                 name="one_active_timing",
             )
+        ]
+
+
+class ModerationDecision(m.Model):
+    review = m.ForeignKey(Review, m.PROTECT, related_name="decisions")
+    reviewer = m.ForeignKey(User, m.PROTECT)
+    notified = m.DateTimeField(auto_now_add=True)
+    reason = m.CharField(max_length=100)
+    invalid = m.BooleanField()
+    content = m.TextField()
+    correct_until = m.DateField(null=True)
+
+
+class ModerationAppeal(m.Model):
+    decision = m.OneToOneField(ModerationDecision, m.PROTECT, related_name="appeal")
+    explanation = m.CharField(max_length=500)
+    opened = m.DateTimeField(auto_now_add=True)
+    reviewer = m.ForeignKey(User, m.PROTECT, null=True)
+    resolved = m.DateTimeField(null=True)
+    outcome = m.CharField(
+        max_length=20,
+        blank=True,
+        choices=[("restore", "پذیرش اعتراض"), ("reject", "رد اعتراض")],
+    )
+    reason = m.CharField(max_length=500, blank=True)
+    exception = m.CharField(max_length=500, blank=True)
+    self_review = m.BooleanField(default=False, editable=False)
+
+    class Meta:
+        permissions = [
+            ("senior_moderation", "May handle a justified exceptional self-review")
         ]

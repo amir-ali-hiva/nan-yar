@@ -1293,6 +1293,7 @@ class WorkflowTests(APITestCase):
         self.assertEqual(
             self.change(row, "decline_time").data["state"], "delay_cancelled"
         )
+        self.assertEqual(self.client.get("/api/v1/purchases").data[0]["reviews"], [])
         url = f"/api/v1/purchases/{row['id']}/reviews"
         self.assertEqual(
             self.client.post(

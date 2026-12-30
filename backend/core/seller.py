@@ -377,7 +377,9 @@ class Inbox(APIView):
                     "id": n.pk,
                     "viewed_at": n.viewed_at,
                     "action": n.event.action,
-                    "number": n.event.purchase_id,
+                    "number": None
+                    if n.event.action == "review_published"
+                    else n.event.purchase_id,
                     "shop": n.event.purchase.business.name,
                     "created": n.created,
                 }

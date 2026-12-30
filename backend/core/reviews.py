@@ -106,7 +106,7 @@ def summaries(shops, policy):
                 item=r.product.name if r.product_id else "خدمات",
                 text=r.text,
                 stars=r.stars,
-                edited=bool(r.revisions),
+                edited=bool(r.revisions or r.corrected),
                 updated=r.updated,
             )
         )
@@ -188,7 +188,10 @@ class Evaluate(APIView):
         )
         review.published = moderate(review.text)
         if review.text and review.published and not review.first_publication:
+            from .moderation import announce
+
             review.first_publication = timezone.now()
+            announce(review)
         review.save()
         ReviewRevision.objects.create(
             review=review, text=review.text, stars=review.stars, withdrawn=False

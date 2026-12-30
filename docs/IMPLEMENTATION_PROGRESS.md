@@ -52,6 +52,10 @@ The timing follow-up found that the stock endpoint excluded delay cancellations.
 
 Migration 0030 records the resource choices and original plan, shifts following work within the available buffer on stage transitions and flags infeasible work. SQLite 77 passed with 3 lock skips, PostgreSQL 80 passed, Flutter 10 passed and Dart analysis clean. Tested a five-minute delay, unchanged cancellation and promise times, resource collision and authorized switch. Cross-slot relocation and full load testing remain open.
 
+## P1.6 review decisions and appeals
+
+Migration 0031 adds reasoned moderation of buyer evaluations, one extra text-only correction, a seven-day appeal and a senior-only exception with justification. Active staff with confirmed MFA and appeal permission count as available reviewers. Self-reviews are separately filterable. PostgreSQL 83 passed, SQLite 80 passed with 3 lock skips, Flutter 10 passed and analysis clean. Seller reply appeals and abuse monitoring still need work.
+
 ## Earlier P1.2 delivery coverage
 
 The controlled-test increment for D105–110 is complete through migration 0021. The wider P1.2 gate remains open. Work resumed from f1c4909 with migration 0020 already committed and an otherwise clean tree.

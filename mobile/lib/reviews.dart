@@ -97,7 +97,9 @@ class ReviewForm extends StatelessWidget {
       {super.key,
       required this.order,
       required this.post,
+      required this.challenge,
       required this.remove});
+  final Future<void> Function(int, Json) challenge;
   final Json order;
   final Future<void> Function(Json) post;
   final Future<void> Function(int?) remove;
@@ -185,20 +187,51 @@ class ReviewForm extends StatelessWidget {
           final r =
               reviews.where((v) => v['product_id'] == entry.key).firstOrNull;
           if (r?['withdrawn'] == true) return const SizedBox.shrink();
-          return ListTile(
-              title: Text(entry.value),
-              subtitle: Text(r == null
-                  ? 'ثبت ارزیابی'
-                  : '★ ${fa(r["stars"])} • ${r["published"] ? "ثبت شد" : "متن در انتظار بررسی"}'),
-              onTap: r != null && r['revisions'] >= 2
-                  ? null
-                  : () => edit(c, entry.key, entry.value, r),
-              trailing: r == null
-                  ? null
-                  : IconButton(
-                      tooltip: 'حذف ارزیابی',
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () => withdraw(c, r['id'])));
+          return Column(children: [
+            ListTile(
+                title: Text(entry.value),
+                subtitle: Text(r == null
+                    ? 'ثبت ارزیابی'
+                    : '★ ${fa(r["stars"])} • ${r["published"] ? "ثبت شد" : "متن در انتظار بررسی"}'),
+                onTap: r != null &&
+                        (r['invalid'] == true ||
+                            r['revisions'] >= r['edit_limit'])
+                    ? null
+                    : () => edit(c, entry.key, entry.value, r),
+                trailing: r == null
+                    ? null
+                    : IconButton(
+                        tooltip: 'حذف ارزیابی',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => withdraw(c, r['id']))),
+            for (final decision in r?['decisions'] ?? []) ...[
+              Text('علت رد • ${decision["reason"]}'),
+              if (decision['outcome'] != null)
+                Text(decision['outcome'] == ''
+                    ? 'اعتراض در انتظار بررسی'
+                    : 'نتیجه • ${decision["final_reason"]}'),
+              Wrap(children: [
+                for (final a in [
+                  if (decision['can_appeal']) 'appeal',
+                  if (decision['can_correct']) 'correct'
+                ])
+                  TextButton(
+                      onPressed: () async {
+                        final text = await ask(
+                            c,
+                            a == 'appeal'
+                                ? 'شرح اعتراض'
+                                : 'اصلاح متن بدون تغییر امتیاز',
+                            numeric: false,
+                            initial: a == 'correct' ? r!['text'] : '');
+                        if (text != null && text.trim().isNotEmpty)
+                          await challenge(
+                              decision['id'], {'action': a, 'text': text});
+                      },
+                      child: Text(a == 'appeal' ? 'اعتراض' : 'اصلاح متن'))
+              ])
+            ]
+          ]);
         }),
       if (reviews.where((r) => !r['withdrawn']).length > 1)
         TextButton(

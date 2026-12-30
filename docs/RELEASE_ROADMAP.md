@@ -114,6 +114,8 @@ D100–103 initial consent tests cover approval, independent proposal limits, de
 
 D100 buffer and resource switching have regression coverage. Verify cross-slot recovery, active-work reconciliation and concurrent delays before sign-off.
 
+D65–68 buyer moderation tests cover text-only scope, non-renewal, appeal expiry, restoration and independent review. Validate reviewer staffing and retention before handling real cases.
+
 ## P2 — Release qualification
 
 | Gate | Required evidence |
