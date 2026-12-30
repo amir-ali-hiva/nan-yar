@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<title>تحویل نان‌یار</title>
+<style>body{background:#fff8ea;color:#492609;font:17px/1.9 Tahoma,sans-serif;margin:8vw auto;padding:16px;max-width:440px}main{background:white;border-radius:20px;padding:24px}input,select,button{box-sizing:border-box;font:inherit;width:100%;margin:8px 0;padding:10px;border-radius:12px;border:1px solid #e6c399}button{background:#733a11;color:white}strong{color:#973210}</style>
+<main><h1>نان‌یار • تحویل</h1>
+{% if done %}تحویل ثبت شد. این صفحه را ببندید.
+{% else %}
+<strong>{{ error }}</strong>
+{% if order %}
+<p>{{ order.customer.first_name }} • {{ order.customer.username }}</p>
+<p>{{ order.business.city }}، {{ order.area }}، {{ order.destination }}</p>
+<form method="post">{% csrf_token %}
+{% if paid %}دریافت وجه قبلاً ثبت شده است.
+{% else %}
+<p>مبلغ سفارش {{ order.total }} تومان</p>
+<label>ثبت وجه فقط در صورت دریافت کامل
+<select name="method"><option value="">عدم ثبت دریافت وجه</option><option value="cash">نقدی</option><option value="pos">کارت‌خوان</option><option value="transfer">کارت‌به‌کارت</option></select></label>
+{% endif %}
+<label>کد تحویل مشتری<input name="code" maxlength="6" inputmode="numeric" required></label>
+<button name="action" value="deliver">ثبت تحویل</button></form>
+<script>
+const clearDetails=()=>document.body.replaceChildren();
+window.addEventListener('pagehide',clearDetails);
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+setTimeout(clearDetails,{{ seconds }}*1000);
+setInterval(async()=>{try{const r=await fetch(location.href,{cache:'no-store'});if(!r.ok||!((await r.text()).includes('name="code"')))clearDetails()}catch{clearDetails()}},30000);
+</script>
+{% else %}
+<form method="post">{% csrf_token %}<button name="action" value="send">ارسال کد به شماره ثبت‌شده پیک</button></form>
+{% if local_code %}کد محیط آزمایشی {{ local_code }}{% endif %}
+<form method="post">{% csrf_token %}<label>کد پیامک<input name="otp" maxlength="6" required inputmode="numeric"></label>
+<button name="action" value="verify">مشاهده مقصد</button></form>
+{% endif %}{% endif %}</main></html>

@@ -5,14 +5,18 @@ from datetime import timedelta
 
 from django.contrib.auth.models import User
 from django.db import transaction
+from django.db.models import Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 from rest_framework.exceptions import APIException, PermissionDenied
 
 from .models import (
+    Address,
     Batch,
+    BookingPolicy,
     Business,
+    CartLine,
     Event,
     Line,
     Membership,
@@ -20,6 +24,7 @@ from .models import (
     Product,
     Purchase,
     Window,
+    Zone,
 )
 
 
@@ -34,10 +39,24 @@ def require(condition, detail):
 
 
 def code(item):
-    key = f"{item.pk}/{item.request_id}/{item.version}"
+    # Dispatch changes the order version, but the code already shown at ready
+    # must remain valid until handover. Moving a reservation rotates its code.
+    key = f"{item.pk}/{item.request_id}/{item.changes}"
     return str(
         int(salted_hmac("handover", key, algorithm="sha256").hexdigest(), 16) % 1000000
     ).zfill(6)
+
+
+def verify_handover(item, submitted, now):
+    require(not item.blocked_until or item.blocked_until <= now, "کمی صبر کنید")
+    if not secrets.compare_digest(code(item).encode(), submitted.encode()):
+        item.failures += 1
+        if item.failures >= 5:
+            item.blocked_until = now + timedelta(minutes=5)
+            item.failures = 0
+        item.save(update_fields=["failures", "blocked_until"])
+        return None
+    return True
 
 
 def record(item, user, action):
@@ -54,7 +73,9 @@ def record(item, user, action):
     Notice.objects.bulk_create([Notice(user_id=uid, event=event) for uid in recipients])
 
 
-def reserve_window(user, business, window_id, amount, now, exclude=None):
+def reserve_window(
+    user, business, window_id, amount, now, quantity, policy, exclude=None
+):
     slot = get_object_or_404(
         Window.objects.select_for_update(), business=business, pk=window_id
     )
@@ -67,15 +88,18 @@ def reserve_window(user, business, window_id, amount, now, exclude=None):
         pk=exclude
     )
     require(
-        not existing.filter(
-            state__in=["reserved", "arrived"], deadline__gt=now
-        ).exists(),
-        "یک نوبت فعال دارید",
+        existing.filter(state__in=["reserved", "arrived"], deadline__gt=now).count()
+        < policy.active_limit,
+        "سقف نوبت‌های فعال تکمیل است",
     )
     day = existing.filter(
         window__start__date=timezone.localdate(slot.start), counts_quota=True
     )
-    require(day.count() < 2, "سهمیه نوبت روزانه تکمیل است")
+    require(day.count() < policy.daily_count, "سهمیه نوبت روزانه تکمیل است")
+    used = day.exclude(state__in=["cancelled", "unresolved"]).aggregate(
+        n=Sum("lines__quantity", default=0)
+    )["n"]
+    require(used + quantity <= policy.daily_loaves, "سهمیه تعداد نان روزانه کافی نیست")
     slot.used += amount
     slot.save(update_fields=["used"])
     return slot
@@ -110,20 +134,39 @@ def checkout(user, data):
     )
     require(len(products) == len(amounts), "محصول در دسترس نیست")
     total = sum(p.price * amounts[p.pk] for p in products)
+    destination = area = ""
+    fee = 0
+    if "address" in data:
+        require(not is_reservation, "رزرو فقط حضوری است")
+        address = get_object_or_404(
+            Address.objects.select_for_update(), user=user, pk=data["address"]
+        )
+        require(address.city == business.city, "خارج از محدوده ارسال")
+        zone = (
+            Zone.objects.select_for_update()
+            .filter(business=business, area=address.area)
+            .first()
+        )
+        require(zone, "خارج از محدوده ارسال")
+        area, destination, fee = address.area, address.details, zone.fee
+        total += fee
     require(total == data["total"], "مبلغ تغییر کرده است")
     now = timezone.now()
     slot = None
     deadline = now + timedelta(minutes=business.response_minutes)
     if is_reservation:
-        require(sum(amounts.values()) <= 5, "حداکثر پنج نان در هر رزرو")
+        policy = BookingPolicy.current()
+        require(sum(amounts.values()) <= policy.per_order, "تعداد بیش از سقف رزرو است")
         slot = reserve_window(
             user,
             business,
             data["window"],
             sum(p.units * amounts[p.pk] for p in products),
             now,
+            sum(amounts.values()),
+            policy,
         )
-        deadline = slot.end + timedelta(minutes=10)
+        deadline = slot.end + timedelta(minutes=policy.grace)
     item = Purchase.objects.create(
         customer=user,
         business=business,
@@ -131,6 +174,9 @@ def checkout(user, data):
         state="reserved" if slot else "pending",
         deadline=deadline,
         total=total,
+        area=area,
+        destination=destination,
+        fee=fee,
         request_id=data["request_id"],
         fingerprint=fingerprint,
     )
@@ -166,6 +212,11 @@ def checkout(user, data):
                 break
         require(not qty, "موجودی کافی نیست")
     record(item, user, item.state)
+    if not slot:
+        for product_id, quantity in amounts.items():
+            CartLine.objects.filter(
+                customer=user, product_id=product_id, quantity=quantity
+            ).delete()
     return item
 
 
@@ -237,10 +288,11 @@ def transition(user, pk, data):
                 item, user, "cancelled", "late_cancel" if late else "cancelled"
             )
         if action == "move" and state == "reserved":
+            policy = BookingPolicy.current()
             require(
                 not shop.paused
                 and shop.approved
-                and item.changes < 2
+                and item.changes < policy.moves
                 and item.window.start >= now + timedelta(minutes=30),
                 "تغییر نوبت ممکن نیست",
             )
@@ -249,10 +301,19 @@ def transition(user, pk, data):
                 "بازه دیگری انتخاب کنید",
             )
             size = sum(line.quantity * line.units for line in item.lines.all())
-            target = reserve_window(user, shop, data["window"], size, now, item.pk)
+            target = reserve_window(
+                user,
+                shop,
+                data["window"],
+                size,
+                now,
+                sum(l.quantity for l in item.lines.all()),
+                policy,
+                item.pk,
+            )
             release(item)
             item.window = target
-            item.deadline = target.end + timedelta(minutes=10)
+            item.deadline = target.end + timedelta(minutes=policy.grace)
             item.changes += 1
             return finish(item, user, "reserved", "moved")
         raise PermissionDenied()
@@ -264,22 +325,20 @@ def transition(user, pk, data):
         ("accepted", "prepare"): "preparing",
         ("preparing", "ready"): "ready",
         ("ready", "deliver"): "completed",
+        ("ready", "dispatch"): "dispatched",
+        ("dispatched", "deliver"): "completed",
         ("reserved", "checkin"): "arrived",
         ("arrived", "complete"): "completed",
     }
     target = states.get((state, action))
+    if action == "dispatch":
+        require(item.destination, "این سفارش حضوری است")
+    if action == "deliver" and item.destination:
+        require(state == "dispatched", "ابتدا ارسال را ثبت کنید")
     require(target, "عملیات در این وضعیت مجاز نیست")
     if action in ("checkin", "deliver"):
         if action == "checkin":
             require(item.window.start <= now, "نوبت هنوز شروع نشده است")
-        require(not item.blocked_until or item.blocked_until <= now, "کمی صبر کنید")
-        if not secrets.compare_digest(
-            code(item).encode(), data.get("code", "").encode()
-        ):
-            item.failures += 1
-            if item.failures >= 5:
-                item.blocked_until = now + timedelta(minutes=5)
-                item.failures = 0
-            item.save(update_fields=["failures", "blocked_until"])
+        if not verify_handover(item, data.get("code", ""), now):
             return None
     return finish(item, user, target)

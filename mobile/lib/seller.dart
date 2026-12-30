@@ -1,0 +1,185 @@
+import 'package:material_ui/material_ui.dart';
+import 'api.dart';
+import 'ui.dart';
+
+Future<Json?> collect(
+    BuildContext context, String title, Map<String, String> labels,
+    {Set<String> numeric = const {}, Json? initial}) {
+  final form = GlobalKey<FormState>();
+  final result = <String, dynamic>{};
+  return showDialog<Json>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+              title: Text(title),
+              content: SingleChildScrollView(
+                  child: Form(
+                      key: form,
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        for (final entry in labels.entries)
+                          Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: TextFormField(
+                                  initialValue:
+                                      initial?[entry.key]?.toString() ?? '',
+                                  decoration:
+                                      InputDecoration(labelText: entry.value),
+                                  keyboardType: numeric.contains(entry.key)
+                                      ? TextInputType.number
+                                      : TextInputType.text,
+                                  validator: (value) {
+                                    final v = value!.trim();
+                                    if (v.isEmpty)
+                                      return 'این قسمت را تکمیل کنید';
+                                    if (numeric.contains(entry.key)) {
+                                      final n = int.tryParse(latin(v));
+                                      if (n == null || n < 1)
+                                        return 'عدد مثبت وارد کنید';
+                                      result[entry.key] = n;
+                                    } else {
+                                      result[entry.key] = v;
+                                    }
+                                    return null;
+                                  }))
+                      ]))),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('بازگشت')),
+                FilledButton(
+                    onPressed: () {
+                      if (form.currentState!.validate())
+                        Navigator.pop(ctx, result);
+                    },
+                    child: const Text('ثبت'))
+              ]));
+}
+
+Future<Json?> application(BuildContext context) async {
+  final type = await showDialog<String>(
+      context: context,
+      builder: (c) =>
+          SimpleDialog(title: const Text('نوع کسب‌وکار'), children: [
+            for (final e in {
+              'home': 'فروشنده خانگی',
+              'bakery': 'نانوایی آزاد',
+              'subsidized': 'نانوایی دولتی'
+            }.entries)
+              SimpleDialogOption(
+                  onPressed: () => Navigator.pop(c, e.key),
+                  child: Text(e.value))
+          ]));
+  if (type == null || !context.mounted) return null;
+  final data = await collect(context, 'درخواست فروشندگی', {
+    'name': 'نام کسب‌وکار',
+    'city': 'شهر',
+    'area': 'محله',
+    'pickup': 'نشانی دریافت حضوری'
+  });
+  if (data == null) return null;
+  return {...data, 'kind': type};
+}
+
+class ShopControls extends StatelessWidget {
+  const ShopControls({super.key, required this.shop, required this.submit});
+  final Json shop;
+  final Future<void> Function(String, Json) submit;
+  @override
+  Widget build(BuildContext context) {
+    final subsidized = shop['kind'] == 'subsidized';
+    Future<void> product([Json? p]) async {
+      final data = await collect(
+          context,
+          'مشخصات نان',
+          {
+            'name': 'نام نان',
+            'price': 'قیمت به تومان',
+            'ingredients': 'ترکیبات',
+            if (subsidized) 'units': 'واحد ظرفیت هر نان'
+          },
+          numeric: {'price', 'units'},
+          initial: p);
+      if (data != null)
+        await submit('products', {...data, if (p != null) 'id': p['id']});
+    }
+
+    Future<void> batch(Json p) async {
+      final data = await collect(context, 'پخت تازه • ${p["name"]}', {
+        'available': 'تعداد سهم آنلاین',
+        'minutes': 'مهلت تازگی از اکنون (دقیقه)'
+      }, numeric: {
+        'available',
+        'minutes'
+      });
+      if (data != null) await submit('batches', {...data, 'product': p['id']});
+    }
+
+    Future<void> window() async {
+      final data = await collect(context, 'بازه جدید', {
+        'delay': 'چند دقیقه دیگر شروع شود؟',
+        'minutes': 'مدت (۱۵، ۳۰، ۴۵ یا ۶۰)',
+        'capacity': 'ظرفیت آنلاین'
+      }, numeric: {
+        'delay',
+        'minutes',
+        'capacity'
+      }, initial: {
+        'minutes': 30
+      });
+      if (data == null) return;
+      final t =
+          DateTime.now().toUtc().add(Duration(minutes: data.remove('delay')));
+      data['start'] = DateTime.utc(t.year, t.month, t.day, t.hour, t.minute)
+          .toIso8601String();
+      await submit('windows', data);
+    }
+
+    return ExpansionTile(title: const Text('محصولات و ظرفیت'), children: [
+      if (!subsidized) ...[
+        for (final z in shop['zones'])
+          ListTile(
+              title: Text(z['area']),
+              subtitle: Text(money(z['fee'])),
+              trailing: IconButton(
+                  tooltip: 'حذف محدوده',
+                  icon: const Icon(Icons.remove_circle_outline),
+                  onPressed: () =>
+                      submit('zones', {'area': z['area'], 'remove': true}))),
+        TextButton(
+            onPressed: () async {
+              final data = await collect(context, 'تعرفه ارسال محله',
+                  {'area': 'نام محله', 'fee': 'هزینه به تومان'},
+                  numeric: {'fee'});
+              if (data != null) await submit('zones', data);
+            },
+            child: const Text('تنظیم محدوده ارسال'))
+      ],
+      SwitchListTile(
+          title: const Text('پذیرش درخواست جدید'),
+          value: !shop['paused'],
+          onChanged: (v) => submit('pause', {'paused': !v})),
+      for (final p in shop['products'])
+        ListTile(
+            title: Text(p['name']),
+            subtitle: Text(money(p['price'])),
+            onTap: () => product(p),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (!subsidized && p['active'])
+                IconButton(
+                    tooltip: 'ثبت پخت تازه',
+                    onPressed: () => batch(p),
+                    icon: const Icon(Icons.add_box_outlined)),
+              IconButton(
+                  tooltip: p['active'] ? 'توقف فروش' : 'فعال‌سازی',
+                  onPressed: () => submit(
+                      'products', {'id': p['id'], 'active': !p['active']}),
+                  icon: Icon(
+                      p['active'] ? Icons.visibility : Icons.visibility_off))
+            ])),
+      Wrap(children: [
+        TextButton(onPressed: () => product(), child: const Text('افزودن نان')),
+        if (subsidized)
+          TextButton(onPressed: window, child: const Text('بازه جدید'))
+      ])
+    ]);
+  }
+}

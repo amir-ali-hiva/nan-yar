@@ -1,0 +1,36 @@
+# Development API
+
+Use JSON under /api/v1 without trailing slashes. All routes except catalog and authentication require a bearer token. Money is integer toman. Date fields use ISO 8601 timestamps. Window capacity uses integer production units.
+
+| Method and route | Contract |
+| --- | --- |
+| POST auth/start | Supply phone. Local mode returns local_code. |
+| POST auth/verify | Supply phone and code. Returns token. |
+| POST auth/logout | Revoke this session. |
+| GET or PATCH profile | Read the account or update name. |
+| GET or POST addresses | List or save city, area and details. Include id for editing. DELETE addresses?id=ID removes an owned address. |
+| POST seller/{id}/zones | Set the fee for an area within the seller's city, or pass remove=true. |
+| GET catalog | Approved unpaused businesses, available windows and products. |
+| GET or PUT cart | List the signed-in customer's items or set product and quantity. Zero removes the product. Checkout removes matching cart lines only for submitted products. |
+| POST seller/apply | name, kind (subsidized, bakery or home), city, area and pickup. Approval is separate. |
+| GET seller | Active memberships, products and current business history. |
+| POST seller/{id}/pause | paused boolean. Existing orders remain visible to the seller. |
+| POST seller/{id}/products | name, price, ingredients, description, units, active. Include id for partial update. |
+| POST seller/{id}/batches | product, available and minutes of remaining freshness for a fresh batch baked now. |
+| POST seller/{id}/windows | start, minutes and capacity. |
+| GET notifications | The last 50 visible account events. |
+| GET purchases | Latest 100 personal orders and reservations. |
+| POST purchases | Submit a UUID request_id, business ID, total and items. Each item contains product and quantity. Include window ID only for a subsidized reservation. Repeat the same request ID and payload to recover an existing result. |
+| POST purchases/{id}/actions | Supply current version and action. Include window for move or code for checkin and deliver. |
+| POST purchases/{id}/courier | After dispatch an owner or manager supplies phone and estimated route minutes since dispatch. Share the returned private URL with that courier. A new URL revokes the old one. |
+| POST purchases/{id}/payment/collect | Seller reports amount and method (cash, pos or transfer). |
+| POST purchases/{id}/payment/confirm | Customer confirms the existing receipt. |
+| POST purchases/{id}/payment/dispute | Customer submits reason (amount, duplicate or other) and explanation. |
+| POST purchases/{id}/reviews | Send product (null for service), stars (1–5), optional text and named flag. Reuse for edits. |
+| DELETE purchases/{id}/reviews | Withdraw all existing evaluations, or add ?id=ID to withdraw one. |
+
+Reservation states follow reserved → arrived → completed through checkin and complete. A customer can move or cancel a reserved booking. An expired window without check-in becomes unresolved. No automatic penalty is issued.
+
+Pickup orders follow pending → accepted → preparing → ready → completed through accept, prepare, ready and deliver. For delivery, include address ID in checkout and include the quoted fee in total. The seller must dispatch a ready order before delivery. Only the owner and manager can see the exact destination during active fulfillment. Customers can cancel pending orders. Sellers can reject them. Pending orders expire at the seller response deadline. These transitions cover the current implementation only.
+
+A stale version, invalid transition or shortage returns 409. Refresh before retrying. Validation failures return 400, invalid sessions 401 and disallowed access 403 or 404.

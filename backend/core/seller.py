@@ -1,0 +1,203 @@
+from datetime import timedelta
+
+from django.contrib.auth.models import User
+from django.db import models, transaction
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import serializers as s
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .models import Address, Batch, Business, Membership, Notice, Product, Window, Zone
+from .workflow import require
+
+
+class Application(s.ModelSerializer):
+    class Meta:
+        model = Business
+        fields = ["name", "city", "area", "kind", "pickup"]
+        extra_kwargs = {"pickup": {"required": True, "allow_blank": False}}
+
+
+class Apply(APIView):
+    @transaction.atomic
+    def post(self, request):
+        user = User.objects.select_for_update().get(pk=request.user.pk)
+        require(
+            not Membership.objects.filter(
+                user=user, role="owner", active=True
+            ).exists(),
+            "یک درخواست یا فروشگاه فعال دارید",
+        )
+        data = Application(data=request.data)
+        data.is_valid(raise_exception=True)
+        shop = data.save(
+            response_minutes=20 if data.validated_data["kind"] == "home" else 10
+        )
+        Membership.objects.create(user=user, business=shop, role="owner")
+        return Response({"id": shop.pk, "approved": False}, 201)
+
+
+class ProductInput(s.ModelSerializer):
+    class Meta:
+        model = Product
+        fields = ["name", "price", "description", "ingredients", "active", "units"]
+        extra_kwargs = {"units": {"min_value": 1, "max_value": 1000}}
+
+
+class BatchInput(s.Serializer):
+    product = s.IntegerField(min_value=1)
+    available = s.IntegerField(min_value=1, max_value=10000)
+    minutes = s.IntegerField(min_value=1, max_value=1440)
+
+
+class WindowInput(s.Serializer):
+    start = s.DateTimeField()
+    minutes = s.ChoiceField(choices=[15, 30, 45, 60])
+    capacity = s.IntegerField(min_value=1, max_value=10000)
+
+
+class Manage(APIView):
+    @transaction.atomic
+    def post(self, request, pk, action):
+        shop = get_object_or_404(
+            Business.objects.select_for_update(), pk=pk, approved=True
+        )
+        get_object_or_404(
+            Membership.objects.select_for_update(),
+            business=shop,
+            user=request.user,
+            active=True,
+            role__in=["owner", "manager"],
+        )
+        now = timezone.now()
+        if action == "pause":
+            shop.paused = s.BooleanField().run_validation(request.data.get("paused"))
+            shop.save(update_fields=["paused"])
+        elif action == "zones" and shop.kind != "subsidized":
+            area = s.CharField(max_length=80).run_validation(request.data.get("area"))
+            if request.data.get("remove") is True:
+                shop.zones.filter(area=area).delete()
+            else:
+                fee = s.IntegerField(min_value=0, max_value=100000000).run_validation(
+                    request.data.get("fee")
+                )
+                Zone.objects.update_or_create(
+                    business=shop, area=area, defaults={"fee": fee}
+                )
+        elif action == "products":
+            product = None
+            if "id" in request.data:
+                product = get_object_or_404(
+                    Product,
+                    business=shop,
+                    pk=s.IntegerField().run_validation(request.data["id"]),
+                )
+            data = ProductInput(product, data=request.data, partial=product is not None)
+            data.is_valid(raise_exception=True)
+            data.save(business=shop)
+        elif action == "batches" and shop.kind != "subsidized":
+            data = BatchInput(data=request.data)
+            data.is_valid(raise_exception=True)
+            info = data.validated_data
+            product = get_object_or_404(
+                Product, pk=info["product"], business=shop, active=True
+            )
+            require(
+                info["minutes"] > shop.response_minutes,
+                "زمان تازگی از مهلت پذیرش کمتر است",
+            )
+            Batch.objects.create(
+                product=product,
+                baked=now,
+                fresh_until=now + timedelta(minutes=info["minutes"]),
+                available=info["available"],
+            )
+        elif action == "windows" and shop.kind == "subsidized":
+            data = WindowInput(data=request.data)
+            data.is_valid(raise_exception=True)
+            start = data.validated_data["start"]
+            end = start + timedelta(minutes=data.validated_data["minutes"])
+            require(
+                now + timedelta(minutes=shop.lead_minutes) <= start,
+                "بازه بیش از حد نزدیک است",
+            )
+            require(
+                timezone.localdate(start)
+                <= timezone.localdate(now) + timedelta(days=2),
+                "بازه خارج از سه روز آینده است",
+            )
+            require(
+                not shop.windows.filter(start__lt=end, end__gt=start).exists(),
+                "این بازه با نوبت دیگری تداخل دارد",
+            )
+            Window.objects.create(
+                business=shop,
+                start=start,
+                end=end,
+                capacity=data.validated_data["capacity"],
+            )
+        else:
+            return Response(status=404)
+        return Response({"ok": True})
+
+
+class AddressInput(s.ModelSerializer):
+    class Meta:
+        model = Address
+        fields = ["id", "city", "area", "details"]
+
+
+class Addresses(APIView):
+    def get(self, request):
+        return Response(
+            AddressInput(
+                Address.objects.filter(user=request.user).order_by("pk"), many=True
+            ).data
+        )
+
+    def post(self, request):
+        current = None
+        if "id" in request.data:
+            current = get_object_or_404(
+                Address,
+                user=request.user,
+                pk=s.IntegerField().run_validation(request.data["id"]),
+            )
+        data = AddressInput(current, data=request.data)
+        data.is_valid(raise_exception=True)
+        data.save(user=request.user)
+        return Response(data.data)
+
+    def delete(self, request):
+        pk = s.IntegerField().run_validation(request.query_params.get("id"))
+        get_object_or_404(Address, user=request.user, pk=pk).delete()
+        return Response(status=204)
+
+
+class Inbox(APIView):
+    def get(self, request):
+        notes = (
+            Notice.objects.filter(user=request.user)
+            .filter(
+                models.Q(event__purchase__customer=request.user)
+                | models.Q(
+                    event__purchase__business__members__user=request.user,
+                    event__purchase__business__members__active=True,
+                )
+            )
+            .distinct()
+            .order_by("-pk")[:50]
+        )
+        return Response(
+            [
+                {
+                    "id": n.pk,
+                    "action": n.event.action,
+                    "number": n.event.purchase_id,
+                    "shop": n.event.purchase.business.name,
+                    "created": n.created,
+                }
+                for n in notes.select_related("event__purchase__business")
+            ]
+        )

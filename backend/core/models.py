@@ -1,6 +1,32 @@
 from django.contrib.auth.models import User
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models as m
 from django.db.models import F, Q
+
+
+class BookingPolicy(m.Model):
+    per_order = m.PositiveSmallIntegerField(
+        default=5, validators=[MinValueValidator(1)]
+    )
+    daily_count = m.PositiveSmallIntegerField(
+        default=2, validators=[MinValueValidator(1)]
+    )
+    daily_loaves = m.PositiveSmallIntegerField(
+        default=10, validators=[MinValueValidator(1)]
+    )
+    active_limit = m.PositiveSmallIntegerField(
+        default=1, validators=[MinValueValidator(1)]
+    )
+    grace = m.PositiveSmallIntegerField(default=10, validators=[MaxValueValidator(60)])
+    moves = m.PositiveSmallIntegerField(default=2)
+
+    @classmethod
+    def current(cls):
+        return cls.objects.filter(pk=1).first() or cls(pk=1)
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
 
 
 class Challenge(m.Model):
@@ -25,7 +51,9 @@ class Business(m.Model):
     pickup = m.CharField(max_length=300, blank=True)
     approved = m.BooleanField(default=False)
     paused = m.BooleanField(default=False)
-    lead_minutes = m.PositiveSmallIntegerField(default=10)
+    lead_minutes = m.PositiveSmallIntegerField(
+        default=10, validators=[MinValueValidator(5), MaxValueValidator(20)]
+    )
     response_minutes = m.PositiveSmallIntegerField(default=10)
 
     def __str__(self):
@@ -59,10 +87,28 @@ class Product(m.Model):
     ingredients = m.TextField(blank=True)
     price = m.PositiveIntegerField()
     active = m.BooleanField(default=True)
-    units = m.PositiveIntegerField(default=1, help_text="Capacity units per loaf")
+    units = m.PositiveIntegerField(
+        default=1,
+        validators=[MinValueValidator(1)],
+        help_text="Capacity units per loaf",
+    )
 
     def __str__(self):
         return f"{self.business} | {self.name}"
+
+
+class CartLine(m.Model):
+    customer = m.ForeignKey(User, m.CASCADE)
+    product = m.ForeignKey(Product, m.CASCADE)
+    quantity = m.PositiveSmallIntegerField()
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(fields=["customer", "product"], name="one_cart_line"),
+            m.CheckConstraint(
+                condition=Q(quantity__gte=1, quantity__lte=100), name="cart_quantity"
+            ),
+        ]
 
 
 class Window(m.Model):
@@ -96,6 +142,24 @@ class Batch(m.Model):
         ]
 
 
+class Address(m.Model):
+    user = m.ForeignKey(User, m.CASCADE)
+    city = m.CharField(max_length=60)
+    area = m.CharField(max_length=80)
+    details = m.CharField(max_length=300)
+
+
+class Zone(m.Model):
+    business = m.ForeignKey(Business, m.CASCADE, related_name="zones")
+    area = m.CharField(max_length=80)
+    fee = m.PositiveIntegerField()
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(fields=["business", "area"], name="one_fee_per_area")
+        ]
+
+
 class Purchase(m.Model):
     # A reservation always references a window. A marketplace order never does.
     customer = m.ForeignKey(User, m.PROTECT)
@@ -107,6 +171,9 @@ class Purchase(m.Model):
     request_id = m.UUIDField()
     fingerprint = m.CharField(max_length=64)
     total = m.PositiveBigIntegerField()
+    destination = m.CharField(max_length=300, blank=True)
+    area = m.CharField(max_length=80, blank=True)
+    fee = m.PositiveIntegerField(default=0)
     version = m.PositiveSmallIntegerField(default=0)
     failures = m.PositiveSmallIntegerField(default=0)
     blocked_until = m.DateTimeField(null=True)
@@ -120,6 +187,12 @@ class Purchase(m.Model):
                 fields=["customer", "request_id"], name="unique_customer_request"
             )
         ]
+
+
+class AddressAccess(m.Model):
+    actor = m.ForeignKey(User, m.PROTECT)
+    purchase = m.ForeignKey(Purchase, m.PROTECT)
+    at = m.DateTimeField(auto_now_add=True)
 
 
 class Line(m.Model):
@@ -137,7 +210,7 @@ class Event(m.Model):
     actor = m.ForeignKey(User, m.PROTECT, null=True)
     purchase = m.ForeignKey(Purchase, m.PROTECT, related_name="events")
     action = m.CharField(max_length=40)
-    version = m.PositiveSmallIntegerField()
+    version = m.PositiveSmallIntegerField(null=True)
 
     class Meta:
         constraints = [
@@ -150,3 +223,85 @@ class Notice(m.Model):
     event = m.ForeignKey(Event, m.PROTECT)
     read = m.BooleanField(default=False)
     created = m.DateTimeField(auto_now_add=True)
+
+
+class Receipt(m.Model):
+    METHODS = [("cash", "نقدی"), ("pos", "کارت‌خوان"), ("transfer", "کارت‌به‌کارت")]
+    purchase = m.OneToOneField(Purchase, m.PROTECT, related_name="receipt")
+    collector = m.ForeignKey(User, m.PROTECT, null=True)
+    courier = m.ForeignKey("CourierGrant", m.PROTECT, null=True)
+    amount = m.PositiveBigIntegerField()
+    method = m.CharField(max_length=12, choices=METHODS)
+    issued = m.DateTimeField(auto_now_add=True)
+    confirmed_at = m.DateTimeField(null=True)
+
+
+class Dispute(m.Model):
+    receipt = m.OneToOneField(Receipt, m.PROTECT, related_name="dispute")
+    opened = m.DateTimeField(auto_now_add=True)
+    reason = m.CharField(max_length=30)
+    explanation = m.TextField()
+    decision = m.TextField(blank=True)
+    reviewer = m.ForeignKey(User, m.PROTECT, null=True)
+    resolved = m.DateTimeField(null=True)
+
+
+class Review(m.Model):
+    purchase = m.ForeignKey(Purchase, m.PROTECT, related_name="reviews")
+    product = m.ForeignKey(Product, m.PROTECT, null=True)
+    stars = m.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(5)]
+    )
+    text = m.CharField(max_length=500, blank=True)
+    display_name = m.CharField(max_length=100, blank=True)
+    published = m.BooleanField(default=False)
+    withdrawn = m.BooleanField(default=False)
+    invalid = m.BooleanField(default=False)
+    updated = m.DateTimeField(auto_now=True)
+    revisions = m.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(
+                fields=["purchase", "product"], name="one_review_per_product"
+            ),
+            m.UniqueConstraint(
+                fields=["purchase"],
+                condition=Q(product__isnull=True),
+                name="one_service_review",
+            ),
+            m.CheckConstraint(
+                condition=Q(stars__gte=1, stars__lte=5), name="star_range"
+            ),
+        ]
+
+
+class ReviewRevision(m.Model):
+    review = m.ForeignKey(Review, m.PROTECT)
+    at = m.DateTimeField(auto_now_add=True)
+    stars = m.PositiveSmallIntegerField()
+    text = m.CharField(max_length=500, blank=True)
+    withdrawn = m.BooleanField()
+
+
+class ModerationTerm(m.Model):
+    term = m.CharField(max_length=70, unique=True)
+
+
+class CourierGrant(m.Model):
+    purchase = m.ForeignKey(Purchase, m.PROTECT)
+    issuer = m.ForeignKey(User, m.PROTECT)
+    digest = m.CharField(max_length=64, unique=True)
+    phone = m.CharField(max_length=11)
+    created = m.DateTimeField(auto_now_add=True)
+    expires = m.DateTimeField()
+    revoked = m.BooleanField(default=False)
+    challenge = m.CharField(max_length=64, blank=True)
+    sent = m.DateTimeField(null=True)
+    attempts = m.PositiveSmallIntegerField(default=0)
+
+
+class CourierActivity(m.Model):
+    grant = m.ForeignKey(CourierGrant, m.PROTECT)
+    at = m.DateTimeField(auto_now_add=True)
+    action = m.CharField(max_length=24)

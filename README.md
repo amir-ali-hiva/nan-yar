@@ -1,0 +1,70 @@
+# NanYar | نان‌یار
+
+Android Flutter client and Django REST backend for subsidized bread reservations, marketplace pickup and neighborhood delivery. This is a development build. See [the approved plan](docs/v1-plan.md), [business decisions](docs/decisions.md) and [API notes](docs/api.md).
+
+## Local setup on Windows
+
+Use Python 3.14 and Flutter 3.50.4 with Dart 3.14.4. The example uses PowerShell from the repository root. With an existing virtual environment, skip creating it.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+$env:NANYAR_ENV = "local"
+.\.venv\Scripts\python.exe backend/manage.py migrate
+.\.venv\Scripts\python.exe backend/manage.py seed_demo
+.\.venv\Scripts\python.exe backend/manage.py runserver 127.0.0.1:8000
+```
+
+Local mode enables SQLite and displays the generated SMS code in the login dialog. Keep the server on loopback. Never use local mode for real customer accounts. In a separate terminal with the same environment, run `python backend/manage.py expire` every minute using the virtual environment interpreter to expire unpaid pending requests and flag missed windows. Re-run the demo seed when slots or fresh batches run out of time.
+
+In another terminal, with an Android emulator or device configured and Flutter available on PATH, run the following.
+
+```powershell
+Set-Location mobile
+flutter pub get
+flutter run
+```
+
+Debug builds use the Android emulator host alias 10.0.2.2. For a USB device, use `adb reverse tcp:8000 tcp:8000` and `flutter run --dart-define=API_URL=http://127.0.0.1:8000/api/v1`. Production builds require an HTTPS API URL. Set the Flutter storage and pub mirrors only if appropriate for the development network. The lockfile was generated using the Tsinghua pub mirror.
+
+## Demo
+
+Use a separate customer number such as `09000000009`. The bakery reservation owner is `09000000001`, the independent bakery owner is `09000000002`, and the home seller is `09000000003`. Use the account tab for seller operations. The client stores session tokens in platform secure storage. Signed-in marketplace carts are saved on the server. Guest selections are temporary.
+
+1. Choose a bakery and quantities. Reserve a window or order ready-made bread for pickup.
+2. On another client, sign in as the corresponding seller. Accept the pickup order, start preparation and mark it ready. For a reservation, wait for the booked window.
+3. Refresh the customer history. Enter the customer's six-digit code or scan the QR on the seller device. For subsidized reservations, record handover separately after check-in.
+4. For delivery, add a neighborhood fee under seller controls and save a customer address with exactly the same city and neighborhood. Select it at checkout. Dispatch after marking ready. The owner or manager can create a private courier link. Open it in a separate browser on the same host, request the courier code, verify it and use the customer's handover code at delivery. An emulator URL using 10.0.2.2 needs the equivalent loopback host when testing on the PC.
+5. Sellers can record collection separately from delivery. Customers can confirm or contest receipts and submit service and product reviews after handover. Review text flagged by configured terms or basic contact detection awaits admin review.
+
+## Private administration
+
+In a private interactive terminal, use `python backend/manage.py createsuperuser` and then `python backend/manage.py enroll_admin USERNAME` with the same interpreter and settings. Scan the QR with an authenticator and verify the code. Do not copy enrollment output to logs. Use the next code to log in at http://127.0.0.1:8000/admin/. Approve demo seller applications only after checking them. The initial local booking defaults of 5 loaves per reservation, 10 daily, two reservations per day and one simultaneous reservation are configurable examples for testing.
+
+## Checks
+
+```powershell
+$env:NANYAR_ENV = "local"
+$env:RUN_DART_SMOKE = (Get-Command dart.exe).Source
+Set-Location backend
+..\.venv\Scripts\python.exe manage.py test
+..\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
+Set-Location ../mobile
+dart analyze
+flutter test --no-pub
+flutter build apk --debug --no-pub
+```
+
+Use the absolute Dart SDK executable path for RUN_DART_SMOKE if only dart.bat is available. The optional smoke test starts a temporary local Django server, exercises the mobile HTTP client against a separate test database and closes it. To include row-lock concurrency tests, set PGDATABASE, PGUSER, PGPASSWORD, PGHOST and PGPORT to an isolated PostgreSQL test instance with database creation permission. PGSSLMODE defaults to verify-full. Use disable only on a disposable loopback test instance. SQLite skips these two tests.
+
+The manual [verification workflow](.github/workflows/verify.yml) runs PostgreSQL tests, Dart analysis, Flutter tests and a debug APK build on an Android-capable runner. It has not been run remotely. The example database password is only for the ephemeral CI service.
+
+## Deployment preparation
+
+Keep NANYAR_ENV unset outside development. Set a random SECRET_KEY of at least 50 characters, comma-separated ALLOWED_HOSTS and the PostgreSQL settings above. Supply SMS_GATEWAY and SMS_TOKEN through the hosting secret store. The login adapter POSTs JSON with phone and code to a trusted HTTPS gateway with bearer authorization. No vendor account is provisioned. Collect static files, run migrations, run `manage.py check --deploy`, serve config.wsgi:application behind HTTPS and schedule the expiry command. Use a separate production database role without database creation privileges. Back up PostgreSQL before updates and verify recovery on an isolated instance. Configure release signing independently before distribution.
+
+The deployment check leaves HSTS subdomains and preloading disabled by default. Review the real domain and HTTPS coverage before opting in with HSTS_SUBDOMAINS=1 and HSTS_PRELOAD=1. Redact courier paths from HTTP access logs. Local SMS simulation must never be exposed publicly.
+
+## Release gaps
+
+Outstanding work includes photo uploads, mapped discovery and radius-based fees, delegated staff workflows, ownership changes, automatic shifts and shared production scheduling, pre-orders, partial handovers, amendments, late cancellations, courier extensions, payment corrections and refunds, seller replies and advanced moderation, management-period ratings, appeals, penalties, delivery reminders, production integrations, broader admin controls, final branding, device testing and deployment rehearsals. Do not launch the pilot from this build.

@@ -1,5 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shamsi_date/shamsi_date.dart';
+
+String latin(String input) => input.replaceAllMapped(
+    RegExp('[۰-۹٠-٩]'), (m) => (m[0]!.codeUnitAt(0) % 16).toString());
 
 String fa(Object? text) => text
     .toString()
@@ -20,6 +23,11 @@ String when(String stamp) {
 }
 
 const labels = {
+  'dispatch': 'ثبت ارسال',
+  'dispatched': 'در مسیر',
+  'collect': 'ثبت دریافت وجه',
+  'confirm': 'تأیید پرداخت',
+  'dispute': 'اعتراض مالی',
   'reserved': 'رزرو شده',
   'pending': 'منتظر فروشنده',
   'preparing': 'در حال آماده‌سازی',
@@ -41,6 +49,7 @@ const labels = {
   'move': 'تغییر نوبت'
 };
 const sellerActions = {
+  'dispatched': ['deliver'],
   'reserved': ['checkin'],
   'arrived': ['complete'],
   'pending': ['accept', 'reject'],

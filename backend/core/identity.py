@@ -24,6 +24,8 @@ def token_digest(value):
 
 
 def mobile(data):
+    if not isinstance(data, dict):
+        raise ValidationError({"detail": "درخواست معتبر نیست"})
     value = (
         str(data.get("phone", ""))
         .strip()
@@ -38,6 +40,25 @@ def mobile(data):
 
 def code_digest(phone, code):
     return salted_hmac("login", phone + code, algorithm="sha256").hexdigest()
+
+
+def send_sms(phone, code):
+    if settings.SMS_GATEWAY.startswith("https://") and settings.SMS_TOKEN:
+        try:
+            req = Request(
+                settings.SMS_GATEWAY,
+                json.dumps({"phone": phone, "code": code}).encode(),
+                {
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer " + settings.SMS_TOKEN,
+                },
+            )
+            with urlopen(req, timeout=5) as response:
+                if response.status in (200, 201, 202, 204):
+                    return True
+        except OSError:
+            pass
+    return False
 
 
 class SendLimit(AnonRateThrottle):
@@ -67,21 +88,8 @@ class Start(APIView):
             obj.save()
         if settings.LOCAL:
             return Response({"local_code": code})
-        if settings.SMS_GATEWAY.startswith("https://") and settings.SMS_TOKEN:
-            try:
-                req = Request(
-                    settings.SMS_GATEWAY,
-                    json.dumps({"phone": phone, "code": code}).encode(),
-                    {
-                        "Content-Type": "application/json",
-                        "Authorization": "Bearer " + settings.SMS_TOKEN,
-                    },
-                )
-                with urlopen(req, timeout=5) as response:
-                    if response.status in (200, 201, 202, 204):
-                        return Response({"sent": True})
-            except OSError:
-                pass
+        if send_sms(phone, code):
+            return Response({"sent": True})
         Challenge.objects.filter(pk=phone, digest=obj.digest).delete()
         return Response({"detail": "ارسال پیامک ممکن نیست"}, 503)
 

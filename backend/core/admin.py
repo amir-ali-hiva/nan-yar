@@ -1,12 +1,61 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.models import User
+from django.utils import timezone
 from django_otp.admin import OTPAdminSite
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
-from .models import Batch, Business, Event, Line, Membership, Product, Purchase, Window
+from .models import (
+    AddressAccess,
+    Batch,
+    BookingPolicy,
+    Business,
+    CourierActivity,
+    Dispute,
+    Event,
+    Line,
+    Membership,
+    ModerationTerm,
+    Product,
+    Purchase,
+    Receipt,
+    Review,
+    ReviewRevision,
+    Window,
+)
 
-site = OTPAdminSite(name="admin")
+
+class PlatformAdmin(OTPAdminSite):
+    index_template = "core/dashboard.html"
+
+    def index(self, request, extra_context=None):
+        stats = {}
+        if request.user.is_superuser:
+            stats = {
+                "مشتریان": User.objects.filter(is_staff=False).count(),
+                "فروشندگان فعال": Business.objects.filter(
+                    approved=True, paused=False
+                ).count(),
+                "نوبت‌ها": Purchase.objects.filter(window__isnull=False).count(),
+                "سفارش‌ها": Purchase.objects.filter(window__isnull=True).count(),
+            }
+        return super().index(request, {**(extra_context or {}), "stats": stats})
+
+
+site = PlatformAdmin(name="admin")
+
+
+@admin.register(BookingPolicy, site=site)
+class PolicyAdmin(admin.ModelAdmin):
+    def has_add_permission(self, request):
+        return not BookingPolicy.objects.exists() and super().has_add_permission(
+            request
+        )
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 site.site_header = "مدیریت نان‌یار"
 site.register(User, UserAdmin)
 site.register(TOTPDevice)
@@ -43,4 +92,65 @@ class EventAdmin(History):
 
 
 site.register(Line, History)
+site.register(AddressAccess, History)
+site.register(CourierActivity, History)
+site.register(ReviewRevision, History)
+site.register(ModerationTerm)
+
+
+@admin.register(Review, site=site)
+class Moderation(admin.ModelAdmin):
+    list_display = ("purchase", "product", "stars", "published", "withdrawn", "invalid")
+    list_filter = ("published", "withdrawn", "invalid")
+    readonly_fields = (
+        "purchase",
+        "product",
+        "stars",
+        "text",
+        "display_name",
+        "withdrawn",
+        "updated",
+        "revisions",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+site.register(Receipt, History)
+
+
+@admin.register(Dispute, site=site)
+class DisputeAdmin(admin.ModelAdmin):
+    list_display = ("receipt", "opened", "reviewer", "resolved")
+    readonly_fields = (
+        "receipt",
+        "opened",
+        "reason",
+        "explanation",
+        "reviewer",
+        "resolved",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return (not obj or not obj.resolved) and super().has_change_permission(
+            request, obj
+        )
+
+    def save_model(self, request, obj, form, change):
+        if obj.decision.strip():
+            obj.reviewer = request.user
+            obj.resolved = timezone.now()
+        super().save_model(request, obj, form, change)
+
+
 site.register([Membership, Product, Window, Batch])

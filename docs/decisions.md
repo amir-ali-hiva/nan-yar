@@ -296,4 +296,4 @@
 
 ## Approval
 
-The routine interview is closed. No answer was recorded for question 127. The [V1 plan](v1-plan.md) separates recommendations from confirmed decisions. Implementation requires explicit approval of the final plan.
+The owner approved starting implementation of the [V1 plan](v1-plan.md). Question 127 was not individually answered. Its proposed refund policy remains labeled as a planning assumption.

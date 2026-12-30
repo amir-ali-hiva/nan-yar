@@ -1,14 +1,20 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:uuid/uuid.dart';
 import 'api.dart';
 import 'ui.dart';
+import 'seller.dart';
+import 'payment.dart';
+import 'reviews.dart';
+import 'scan.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 void main() => runApp(const NanYar());
 
 class NanYar extends StatelessWidget {
-  const NanYar({super.key});
+  const NanYar({super.key, this.client});
+  final Api? client;
   ThemeData theme(Brightness b) => ThemeData(
       useMaterial3: true,
       scaffoldBackgroundColor: b == Brightness.light
@@ -30,19 +36,23 @@ class NanYar extends StatelessWidget {
       locale: const Locale('fa'),
       supportedLocales: const [Locale('fa')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: const Home());
+      home: Home(client: client));
 }
 
 class Home extends StatefulWidget {
-  const Home({super.key});
+  const Home({super.key, this.client});
+  final Api? client;
   @override
   State<Home> createState() => _HomeState();
 }
 
 class _HomeState extends State<Home> {
-  final api = Api();
+  late final Api api = widget.client ?? Api();
+  static const storage = FlutterSecureStorage();
+  static const sessionKey = 'session-${Api.root}';
   final counts = <int, int>{}, slots = <int, int>{};
   final keys = <int, String>{};
+  List<Json> addresses = [];
   List<Json> shops = [], history = [], businesses = [];
   Json? profile;
   bool busy = false, market = false;
@@ -53,7 +63,11 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
-    refresh();
+    run(() async {
+      if (widget.client == null)
+        api.token = await storage.read(key: sessionKey);
+      await load();
+    });
   }
 
   @override
@@ -71,15 +85,23 @@ class _HomeState extends State<Home> {
     try {
       await task();
     } catch (e) {
+      if (api.token == null && widget.client == null)
+        await storage.delete(key: sessionKey);
       if (mounted) setState(() => error = e.toString());
     } finally {
       if (mounted)
         setState(() {
           busy = false;
           if (api.token == null) {
+            if (profile != null) {
+              counts.clear();
+              slots.clear();
+              keys.clear();
+            }
             profile = null;
             history = [];
             businesses = [];
+            addresses = [];
           }
         });
     }
@@ -89,6 +111,16 @@ class _HomeState extends State<Home> {
     shops = (await api.call('catalog') as List).cast<Json>();
     if (api.token != null) {
       profile = await api.call('profile');
+      final cart = await api.call('cart') as List;
+      for (final shop in shops.where((s) => s['kind'] != 'subsidized')) {
+        for (final product in shop['products']) {
+          counts.remove(product['id']);
+        }
+      }
+      for (final line in cart) {
+        counts[line['product_id']] = line['quantity'];
+      }
+      addresses = (await api.call('addresses') as List).cast<Json>();
       history = (await api.call('purchases') as List).cast<Json>();
       businesses = (await api.call('seller') as List).cast<Json>();
     }
@@ -107,10 +139,32 @@ class _HomeState extends State<Home> {
               : 'کد محیط آزمایشی: ${result["local_code"]}');
       if (code == null) return;
       final data =
-          await api.call('auth/verify', {'phone': phone, 'code': code});
+          await api.call('auth/verify', {'phone': phone, 'code': latin(code)});
       api.token = data['token'];
+      if (widget.client == null)
+        await storage.write(key: sessionKey, value: api.token);
+      for (final shop in shops.where((s) => s['kind'] != 'subsidized')) {
+        for (final product in shop['products']) {
+          final qty = counts[product['id']] ?? 0;
+          if (qty > 0)
+            await api.call(
+                'cart', {'product': product['id'], 'quantity': qty}, 'PUT');
+        }
+      }
       await load();
     });
+  }
+
+  Future<void> address([Json? previous]) async {
+    final data = await collect(context, 'نشانی من',
+        {'city': 'شهر', 'area': 'محله', 'details': 'خیابان، پلاک و واحد'},
+        initial: previous);
+    if (data != null)
+      await run(() async {
+        await api.call(
+            'addresses', {...data, if (previous != null) 'id': previous['id']});
+        await load();
+      });
   }
 
   Future<void> submit(Json shop, int total, List<Json> items) async {
@@ -118,13 +172,48 @@ class _HomeState extends State<Home> {
       await login();
       return;
     }
-    int id = shop['id'];
+    final int id = shop['id'];
     final reservation = shop['kind'] == 'subsidized';
+    Json? chosen;
+    if (!reservation && shop['zones'].isNotEmpty) {
+      chosen = await showDialog<Json>(
+          context: context,
+          builder: (c) =>
+              SimpleDialog(title: const Text('روش دریافت'), children: [
+                SimpleDialogOption(
+                    onPressed: () =>
+                        Navigator.pop(c, <String, dynamic>{'fee': 0}),
+                    child: Text('حضوری • ${money(total)}')),
+                for (final z in shop['zones']) ...[
+                  ListTile(
+                      title: Text('ارسال به ${z["area"]}'),
+                      subtitle: Text('کرایه ${money(z["fee"])}')),
+                  for (final a in addresses.where((a) =>
+                      a['city'] == shop['city'] && a['area'] == z['area']))
+                    SimpleDialogOption(
+                        onPressed: () => Navigator.pop(c,
+                            <String, dynamic>{'fee': z['fee'], 'id': a['id']}),
+                        child: Text(
+                            '${a["details"]} • مجموع ${money(total + (z["fee"] as int))}'))
+                ],
+                TextButton(
+                    onPressed: () =>
+                        Navigator.pop(c, <String, dynamic>{'add': true}),
+                    child: const Text('افزودن نشانی'))
+              ]));
+      if (chosen == null || !mounted) return;
+      if (chosen['add'] == true) {
+        await address();
+        return;
+      }
+      total += chosen['fee'] as int;
+    }
     final payload = <String, dynamic>{
       'request_id': keys.putIfAbsent(id, () => const Uuid().v4()),
       'business': id,
       'total': total,
       if (reservation) 'window': slots[id],
+      if (chosen?['id'] != null) 'address': chosen!['id'],
       'items': items
     };
     await run(() async {
@@ -146,7 +235,7 @@ class _HomeState extends State<Home> {
     final products = (shop['products'] as List).cast<Json>();
     final windows = (shop['windows'] as List).cast<Json>();
     for (final p in products) {
-      int n = counts[p['id']] ?? 0;
+      final int n = counts[p['id']] ?? 0;
       if (n > 0) {
         items.add({'product': p['id'], 'quantity': n});
         total += n * (p['price'] as int);
@@ -165,8 +254,11 @@ class _HomeState extends State<Home> {
                       style: Theme.of(context).textTheme.titleLarge),
                   Text(
                       '${shop["city"]}  ·  ${shop["area"]}  ·  ${shop["kind"] == "home" ? "خانگی" : market ? "آزاد" : "دولتی"}'),
+                  if (shop['ratings'] != null)
+                    ReviewSummary(data: shop['ratings']),
                   const Divider(height: 28),
-                  for (final p in products) productRow(p, id),
+                  for (final p in products)
+                    productRow(p, id, shop['per_order']),
                   if (!market) ...[
                     const SizedBox(height: 10),
                     Text(windows.isEmpty
@@ -197,18 +289,32 @@ class _HomeState extends State<Home> {
                         child: Text(api.token == null
                             ? 'ورود برای ادامه'
                             : market
-                                ? 'ثبت سفارش حضوری'
+                                ? ((shop['zones'] ?? []).isEmpty
+                                    ? 'ثبت سفارش حضوری'
+                                    : 'انتخاب روش دریافت')
                                 : 'تأیید نوبت'))
                   ]
                 ])));
   }
 
-  Widget productRow(Json p, int shop) {
-    int id = p['id'], n = counts[id] ?? 0;
-    void add(int diff) => setState(() {
-          counts[id] = n + diff;
-          keys.remove(shop);
+  Widget productRow(Json p, int shop, int limit) {
+    final int id = p['id'], n = counts[id] ?? 0;
+    void add(int diff) {
+      void update() {
+        counts[id] = n + diff;
+        keys.remove(shop);
+      }
+
+      if (market && api.token != null) {
+        run(() async {
+          await api.call('cart', {'product': id, 'quantity': n + diff}, 'PUT');
+          update();
         });
+      } else {
+        setState(update);
+      }
+    }
+
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(p["name"],
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
@@ -219,7 +325,7 @@ class _HomeState extends State<Home> {
         if (market) Text(' • ${fa(p["stock"])} عدد'),
         IconButton(
             tooltip: 'افزودن',
-            onPressed: busy || n >= (market ? p['stock'] as int : 5)
+            onPressed: busy || n >= (market ? p['stock'] as int : limit)
                 ? null
                 : () => add(1),
             icon: const Icon(Icons.add_circle_outline)),
@@ -238,11 +344,12 @@ class _HomeState extends State<Home> {
       'action': action
     };
     if (['deliver', 'checkin'].contains(action)) {
-      final code = await ask(context, 'کد شش رقمی مشتری');
+      final code = await handoverCode(context);
       if (code == null) return;
-      data['code'] = code;
+      data['code'] = latin(code);
     }
     if (action == 'move') {
+      if (!mounted) return;
       final shop = shops.where((s) => s['id'] == order['business']).firstOrNull;
       final windows = shop?['windows'] as List? ?? [];
       final next = await showDialog<int>(
@@ -287,10 +394,45 @@ class _HomeState extends State<Home> {
     });
   }
 
+  Future<void> courier(Json row) async {
+    final data = await collect(context, 'لینک خصوصی پیک', {
+      'phone': 'شماره موبایل پیک',
+      'minutes': 'مدت مسیر از زمان ارسال (دقیقه)'
+    }, numeric: {
+      'minutes'
+    }, initial: {
+      'minutes': 30
+    });
+    if (data == null) return;
+    await run(() async {
+      final info = await api.call('purchases/${row["id"]}/courier', data);
+      if (!mounted) return;
+      await showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+                  title: const Text('لینک مخصوص پیک'),
+                  content: SingleChildScrollView(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const Text(
+                        'فقط برای پیک ثبت‌شده بفرستید. لینک قبلی دیگر فعال نیست.'),
+                    SelectableText(info['url'],
+                        textDirection: TextDirection.ltr),
+                    Text('اعتبار تا ${when(info["expires"])}')
+                  ])),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(c),
+                        child: const Text('بستن'))
+                  ]));
+    });
+  }
+
   Widget purchase(Json row, {bool seller = false}) {
     final state = row['state'];
     final actions = seller
-        ? sellerActions[state] ?? <String>[]
+        ? (state == 'ready' && row['area'] != ''
+            ? ['dispatch']
+            : sellerActions[state] ?? <String>[])
         : state == 'reserved'
             ? ['move', 'cancel']
             : state == 'pending'
@@ -308,6 +450,43 @@ class _HomeState extends State<Home> {
               for (final line in row['items'])
                 Text('${line["name"]} × ${fa(line["quantity"])}'),
               Text(money(row['total'])),
+              if (row['area'] != '')
+                Text('ارسال به ${row["area"]} • کرایه ${money(row["fee"])}'),
+              if (row['destination'] != null) Text(row['destination']),
+              if (row['contact'] != null) SelectableText(row['contact']),
+              if (seller && state == 'dispatched' && row['contact'] != null)
+                TextButton(
+                    onPressed: busy ? null : () => courier(row),
+                    child: const Text('صدور یا جایگزینی لینک پیک')),
+              if (!seller && state == 'completed')
+                AbsorbPointer(
+                    absorbing: busy,
+                    child: ReviewForm(
+                        order: row,
+                        post: (data) => run(() async {
+                              await api.call(
+                                  'purchases/${row["id"]}/reviews', data);
+                              await load();
+                            }),
+                        remove: (id) => run(() async {
+                              final suffix = id == null ? '' : '?id=$id';
+                              await api.call(
+                                  'purchases/${row["id"]}/reviews$suffix',
+                                  null,
+                                  'DELETE');
+                              await load();
+                            }))),
+              if (row['window'] == null &&
+                  ['completed', 'ready', 'dispatched'].contains(state))
+                PaymentPanel(
+                    row: row,
+                    seller: seller,
+                    busy: busy,
+                    send: (action, data) => run(() async {
+                          await api.call(
+                              'purchases/${row["id"]}/payment/$action', data);
+                          await load();
+                        })),
               if (row['pickup'] != null) Text(row['pickup']),
               if (row['code'] != null)
                 Center(
@@ -318,7 +497,7 @@ class _HomeState extends State<Home> {
                       backgroundColor: Colors.white),
                   SelectableText(row['code'],
                       style: const TextStyle(fontSize: 24, letterSpacing: 4)),
-                  Text(state == 'ready'
+                  Text(state != 'reserved'
                       ? 'پس از دریافت نان ارائه کنید'
                       : 'کد حضور در نانوایی')
                 ])),
@@ -396,10 +575,71 @@ class _HomeState extends State<Home> {
                               'profile', {'name': name}, 'PATCH');
                         });
                     })),
+      ExpansionTile(title: const Text('نشانی‌ها'), children: [
+        for (final a in addresses)
+          ListTile(
+              title: Text('${a["city"]} • ${a["area"]}'),
+              subtitle: Text(a['details']),
+              onTap: busy ? null : () => address(a),
+              trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline),
+                  tooltip: 'حذف نشانی',
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final yes = await showDialog<bool>(
+                              context: context,
+                              builder: (c) => AlertDialog(
+                                      title: const Text('نشانی حذف شود؟'),
+                                      actions: [
+                                        TextButton(
+                                            onPressed: () => Navigator.pop(c),
+                                            child: const Text('انصراف')),
+                                        FilledButton(
+                                            onPressed: () =>
+                                                Navigator.pop(c, true),
+                                            child: const Text('حذف'))
+                                      ]));
+                          if (yes == true)
+                            await run(() async {
+                              await api.call(
+                                  'addresses?id=${a["id"]}', null, 'DELETE');
+                              await load();
+                            });
+                        })),
+        TextButton(
+            onPressed: busy ? null : () => address(),
+            child: const Text('افزودن نشانی'))
+      ]),
+      if (profile!['owned'] == null)
+        TextButton(
+            onPressed: busy
+                ? null
+                : () async {
+                    final data = await application(context);
+                    if (data != null)
+                      await run(() async {
+                        await api.call('seller/apply', data);
+                        await load();
+                      });
+                  },
+            child: const Text('درخواست فروشندگی'))
+      else if (!businesses.any((m) => m['role'] == 'owner'))
+        const Text('درخواست فروشندگی در انتظار بررسی یا غیرفعال است.'),
       for (final business in businesses) ...[
         const Divider(),
         Text('پنل فروش • ${business["name"]}',
             style: Theme.of(context).textTheme.titleLarge),
+        if (business['role'] != 'operator')
+          AbsorbPointer(
+              absorbing: busy,
+              child: ShopControls(
+                  shop: business,
+                  submit: (action, data) => run(() async {
+                        await api.call(
+                            'seller/${business["business"]}/$action', data);
+                        await load();
+                      }))),
         if (business['purchases'].isEmpty) const Text('درخواستی ثبت نشده است.'),
         for (final row in business['purchases']) purchase(row, seller: true)
       ],
@@ -407,11 +647,16 @@ class _HomeState extends State<Home> {
           onPressed: busy
               ? null
               : () => run(() async {
-                    await api.call('auth/logout', {});
-                    api.token = null;
-                    counts.clear();
-                    slots.clear();
-                    keys.clear();
+                    try {
+                      await api.call('auth/logout', {});
+                    } finally {
+                      api.token = null;
+                      if (widget.client == null)
+                        await storage.delete(key: sessionKey);
+                      counts.clear();
+                      slots.clear();
+                      keys.clear();
+                    }
                   }),
           child: const Text('خروج'))
     ];
@@ -426,6 +671,32 @@ class _HomeState extends State<Home> {
             Text('نان‌یار', style: TextStyle(fontWeight: FontWeight.bold))
           ]),
           actions: [
+            if (profile != null)
+              IconButton(
+                  tooltip: 'اعلان‌ها',
+                  icon: const Icon(Icons.notifications_none),
+                  onPressed: busy
+                      ? null
+                      : () => run(() async {
+                            final notes =
+                                await api.call("notifications") as List;
+                            if (!context.mounted) return;
+                            await showDialog<void>(
+                                context: context,
+                                builder: (c) => SimpleDialog(
+                                        title: const Text('اعلان‌ها'),
+                                        children: [
+                                          if (notes.isEmpty)
+                                            const ListTile(
+                                                title: Text('اعلانی ندارید.')),
+                                          for (final n in notes)
+                                            ListTile(
+                                                title: Text(
+                                                    '${n["shop"]} • ${fa(n["number"])}'),
+                                                subtitle: Text(
+                                                    '${labels[n["action"]] ?? "به‌روزرسانی"} • ${when(n["created"])}'))
+                                        ]));
+                          })),
             IconButton(
                 tooltip: 'به‌روزرسانی',
                 onPressed: busy ? null : refresh,

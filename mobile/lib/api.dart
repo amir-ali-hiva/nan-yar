@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/foundation.dart';
+
+const kDebugMode = !bool.fromEnvironment('dart.vm.product') &&
+    !bool.fromEnvironment('dart.vm.profile');
 
 typedef Json = Map<String, dynamic>;
 
@@ -21,7 +23,9 @@ class Api {
       if (token != null) request.headers.set('Authorization', 'Bearer $token');
       if (body != null) {
         request.headers.contentType = ContentType.json;
-        request.add(utf8.encode(jsonEncode(body)));
+        final bytes = utf8.encode(jsonEncode(body));
+        request.contentLength = bytes.length;
+        request.add(bytes);
       }
       final response =
           await request.close().timeout(const Duration(seconds: 20));

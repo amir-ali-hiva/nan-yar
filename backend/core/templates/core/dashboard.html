@@ -1,0 +1,13 @@
+{% extends "admin/index.html" %}
+{% block content %}
+{% if stats %}
+<section dir="rtl" style="display:flex;flex-wrap:wrap;gap:12px;margin-block-end:24px">
+{% for label, count in stats.items %}
+<div style="padding:18px;border-radius:12px;background:#603813;color:#fff4db;flex:1">
+  <strong style="font-size:24px;display:block">{{ count }}</strong>{{ label }}
+</div>
+{% endfor %}
+</section>
+{% endif %}
+{{ block.super }}
+{% endblock %}

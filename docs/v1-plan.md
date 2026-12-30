@@ -1,6 +1,6 @@
-# NanYar V1 review draft
+# NanYar V1 implementation plan
 
-The project brief and [126 confirmed decisions](decisions.md) define the scope. The recommendations below await approval. Implementation has not started.
+The project brief and [126 confirmed decisions](decisions.md) define the scope. The owner approved starting implementation. The planning defaults below remain distinct from individually confirmed decisions. See the [implementation status](../README.md) for what works today.
 
 ## Open decisions with proposed defaults
 
@@ -44,4 +44,4 @@ Use explicit transition endpoints such as POST /api/v1/orders/{id}/accept. Enfor
 
 ## Approval boundary
 
-The owner may revise the recommendations before approving the final plan. Deployment readiness requires verified local service access, a tested incident and support process, agreed pilot limits and a measured capacity target. No vendor purchase, live rollout or implementation is authorized by this draft.
+Development is authorized. Deployment readiness requires verified local service access, a tested incident and support process, agreed pilot limits and a measured capacity target. Vendor purchases and live rollout are outside this approval.

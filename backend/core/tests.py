@@ -45,6 +45,162 @@ class WorkflowTests(APITestCase):
             format="json",
         )
 
+    def test_disputed_receipt_does_not_change_fulfillment(self):
+        order = self.post().data
+        url = f"/api/v1/purchases/{order['id']}/payment/"
+
+        def act(action, **fields):
+            return self.client.post(url + action, fields, format="json").status_code
+
+        self.assertEqual(act("collect", amount=30, method="cash"), 403)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(act("collect", amount=30, method="cash"), 409)
+        for action in ("accept", "prepare", "ready"):
+            order = self.change(order, action).data
+        self.assertEqual(act("collect", amount=40, method="pos"), 200)
+        self.assertEqual(act("collect", amount=30, method="pos"), 409)
+        self.assertEqual(act("confirm"), 403)
+        self.client.force_authenticate(self.customer)
+        self.assertEqual(
+            act("dispute", reason="amount", explanation="wrong total"), 200
+        )
+        self.assertEqual(act("confirm"), 409)
+        row = self.client.get("/api/v1/purchases").data[0]
+        self.assertEqual(row["receipt"]["amount"], 40)
+        self.assertTrue(row["receipt"]["disputed"])
+        self.assertEqual(row["state"], "ready")
+
+    def test_independent_reviews(self):
+        order = self.post().data
+        url = f"/api/v1/purchases/{order['id']}/reviews"
+
+        def rate(product, stars, text):
+            return self.client.post(
+                url, dict(product=product, stars=stars, text=text), format="json"
+            )
+
+        self.assertEqual(rate(None, 4, "ok").status_code, 409)
+        self.client.force_authenticate(self.owner)
+        for action in ("accept", "prepare", "ready"):
+            order = self.change(order, action).data
+        self.client.force_authenticate(self.customer)
+        secret = self.client.get("/api/v1/purchases").data[0]["code"]
+        self.client.force_authenticate(self.owner)
+        self.change(order, "deliver", code=secret)
+        self.client.force_authenticate(self.customer)
+        self.assertTrue(rate(self.p.pk, 3, "good").data["published"])
+        self.assertFalse(rate(None, 4, "09121234567").data["published"])
+        shop = self.client.get("/api/v1/catalog").data[0]
+        self.assertEqual(shop["ratings"]["service"], dict(count=1, average=None))
+        self.assertEqual(len(shop["ratings"]["comments"]), 1)
+        self.assertNotIn("09121234567", str(shop))
+        self.assertNotIn(self.customer.username, str(shop))
+        for i in range(2):
+            self.assertEqual(rate(self.p.pk, 4, "fine").status_code, 200)
+        self.assertEqual(rate(self.p.pk, 5, "ok").status_code, 409)
+        key = Purchase.objects.get().reviews.get(product=self.p).pk
+        self.assertEqual(self.client.delete(url + f"?id={key}").status_code, 204)
+        self.assertEqual(rate(self.p.pk, 1, "ok").status_code, 409)
+        ratings = self.client.get("/api/v1/catalog").data[0]["ratings"]
+        self.assertEqual(ratings["quality"]["count"], 0)
+        self.assertEqual(ratings["service"]["count"], 1)
+
+    def test_delivery_privacy(self):
+        self.shop.city = "City"
+        self.shop.save()
+        self.shop.zones.create(area="A", fee=7)
+        addr = self.client.post(
+            "/api/v1/addresses",
+            {"city": "City", "area": "A", "details": "Unit 11"},
+            format="json",
+        ).data
+        self.data["address"] = addr["id"]
+        self.assertEqual(self.post().status_code, 409)
+        self.data["total"] += 7
+        order = self.post().data
+        self.client.delete(f"/api/v1/addresses?id={addr['id']}")
+        self.client.force_authenticate(self.owner)
+        dashboard = lambda: self.client.get("/api/v1/seller").data[0]["purchases"][0]
+        self.assertNotIn("destination", dashboard())
+        order = self.change(order, "accept").data
+        self.assertEqual(order["destination"], "Unit 11")
+        self.assertEqual(order["contact"], self.customer.username)
+        operator = User.objects.create_user("09000000974")
+        Membership.objects.create(business=self.shop, user=operator, role="operator")
+        self.client.force_authenticate(operator)
+        self.assertNotIn("destination", dashboard())
+        self.client.force_authenticate(self.owner)
+        for action in ("prepare", "ready", "dispatch"):
+            order = self.change(order, action).data
+            if action == "ready":
+                self.client.force_authenticate(self.customer)
+                ready_code = self.client.get("/api/v1/purchases").data[0]["code"]
+                self.client.force_authenticate(self.owner)
+        self.client.force_authenticate(self.customer)
+        row = self.client.get("/api/v1/purchases").data[0]
+        self.assertNotIn("pickup", row)
+        self.assertEqual(row["code"], ready_code)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(
+            self.change(order, "deliver", code=row["code"]).data["state"], "completed"
+        )
+        self.assertNotIn("contact", dashboard())
+        self.assertNotIn("destination", dashboard())
+
+    def test_courier_link(self):
+        from urllib.parse import urlsplit
+
+        from django.test import Client
+
+        order = self.post().data
+        Purchase.objects.update(state="ready", area="A", destination="Door17")
+        self.client.force_authenticate(self.owner)
+        row = self.change(order, "dispatch").data
+
+        def link():
+            response = self.client.post(
+                f"/api/v1/purchases/{row['id']}/courier",
+                {"phone": "09000000066", "minutes": 30},
+                format="json",
+            )
+            return urlsplit(response.data["url"]).path
+
+        courier = Client()
+        old = link()
+        path = link()
+        self.assertEqual(courier.get(old).status_code, 404)
+        self.assertNotContains(courier.get(path), "Door17")
+        otp = courier.post(path, {"action": "send"}).context["local_code"]
+        response = courier.post(path, {"action": "verify", "otp": otp}, follow=True)
+        self.assertContains(response, "Door17")
+        self.client.force_authenticate(self.customer)
+        code = self.client.get("/api/v1/purchases").data[0]["code"]
+        result = courier.post(
+            path, {"action": "deliver", "method": "cash", "code": code}
+        )
+        self.assertTrue(result.context["done"])
+        self.assertEqual(courier.get(path).status_code, 404)
+        row = self.client.get("/api/v1/purchases").data[0]
+        self.assertFalse(row["receipt"]["confirmed"])
+        self.assertEqual(row["state"], "completed")
+
+    def test_separate_carts(self):
+        other = Business.objects.create(kind="bakery", approved=True)
+        p2 = Product.objects.create(name="Other", business=other, price=10)
+        for product in (self.p, p2):
+            res = self.client.put(
+                "/api/v1/cart", dict(product=product.pk, quantity=3), format="json"
+            )
+            self.assertEqual(res.status_code, 200)
+        self.batch.refresh_from_db()
+        self.assertEqual(self.batch.available, 5)
+        self.assertEqual(self.post().status_code, 201)
+        cart = self.client.get("/api/v1/cart").data
+        self.assertEqual(len(cart), 1)
+        self.assertEqual(cart[0]["product_id"], p2.pk)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.client.get("/api/v1/cart").data, [])
+
     def test_mobile(self):
         self.client.force_authenticate(None)
         data = {"phone": "۰۹۱۲۱۲۳۴۵۶۷"}

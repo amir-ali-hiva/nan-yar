@@ -1,0 +1,64 @@
+name: Verify NanYar
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: nanyar
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: nanyar
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nanyar"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      NANYAR_ENV: local
+      PGUSER: nanyar
+      PGPASSWORD: local-ci-only
+      PGDATABASE: nanyar
+      PGHOST: 127.0.0.1
+      PGSSLMODE: disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+      - name: Dependencies
+        run: |
+          python -m pip install -r backend/requirements.txt
+          cd mobile
+          flutter pub get
+      - name: Backend and client integration
+        working-directory: backend
+        run: |
+          export RUN_DART_SMOKE="$FLUTTER_ROOT/bin/cache/dart-sdk/bin/dart"
+          python manage.py makemigrations --check --dry-run
+          python manage.py test
+      - name: Android checks
+        working-directory: mobile
+        run: |
+          dart analyze
+          flutter test --no-pub
+          flutter build apk --debug --no-pub
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nanyar-emulator-debug
+          path: mobile/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7

@@ -1,14 +1,22 @@
 from django.urls import path
 
-from . import identity, views
+from . import identity, payments, seller, views
+from .reviews import Evaluate
 
 urlpatterns = [
     path("auth/start", identity.Start.as_view()),
     path("auth/verify", identity.Verify.as_view()),
     path("auth/logout", identity.Logout.as_view()),
     path("profile", views.Profile.as_view()),
+    path("addresses", seller.Addresses.as_view()),
     path("catalog", views.Catalog.as_view()),
+    path("cart", views.Cart.as_view()),
     path("purchases", views.Purchases.as_view()),
     path("purchases/<int:pk>/actions", views.Action.as_view()),
+    path("purchases/<int:pk>/reviews", Evaluate.as_view()),
+    path("purchases/<int:pk>/payment/<str:action>", payments.Payments.as_view()),
     path("seller", views.Dashboard.as_view()),
+    path("seller/apply", seller.Apply.as_view()),
+    path("seller/<int:pk>/<str:action>", seller.Manage.as_view()),
+    path("notifications", seller.Inbox.as_view()),
 ]
