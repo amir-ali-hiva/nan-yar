@@ -1265,6 +1265,17 @@ class WorkflowTests(APITestCase):
         self.assertEqual(StockReview.objects.count(), 1)
         self.assertEqual(Batch.objects.get().available, 2)
 
+        path = f"/api/v1/purchases/{row['id']}/reconcile"
+        data = {"lines": [dict(line=row["items"][0]["line"], returned=2, wasted=1)]}
+        operator = User.objects.create_user("09000000931")
+        Membership.objects.create(business=self.shop, user=operator, role="operator")
+        self.client.force_authenticate(operator)
+        self.assertEqual(self.client.post(path, data, format="json").status_code, 404)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.client.post(path, data, format="json").status_code, 200)
+        self.assertEqual(Batch.objects.get().available, 4)
+        self.assertEqual(self.client.post(path, data, format="json").status_code, 404)
+
     def test_dispatched_eta_is_not_consent(self):
         from .timing import expire_times
 

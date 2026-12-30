@@ -46,6 +46,8 @@ Migration 0028 adds an optional merchandise minimum (zero on upgrade), future pi
 
 D100–103 partial. Migration 0029 separates pre-dispatch consent from transit updates. The initial workflow retains ready stock or finished work and checks freshness, transport and business hours. Rejection or timeout creates seller-attributed cancellation and stock review. PostgreSQL 79 passed, SQLite 76 passed with three locking skips. Flutter 10 passed after resolving a Dart mounted-context warning. Replanning unfinished production and physical support response remain open.
 
+The timing follow-up found that the stock endpoint excluded delay cancellations. The expanded SQLite regression verifies an operator cannot reconcile, a current manager or owner can reconcile once and duplicate submission cannot replenish twice. Flutter 10 passed and analysis clean.
+
 ## Earlier P1.2 delivery coverage
 
 The controlled-test increment for D105–110 is complete through migration 0021. The wider P1.2 gate remains open. Work resumed from f1c4909 with migration 0020 already committed and an otherwise clean tree.

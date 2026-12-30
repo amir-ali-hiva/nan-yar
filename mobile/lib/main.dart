@@ -974,7 +974,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   ['reserved', 'pending', 'accepted', 'preparing', 'ready']
                       .contains(state))
                 Text('مهلت لغو آزاد تا ${when(row["free_until"])}'),
-              if (seller && row['reconcile'] == true)
+              if (seller &&
+                  shop?['role'] != 'operator' &&
+                  row['reconcile'] == true)
                 TextButton(
                     onPressed: busy ? null : () => reconcile(row),
                     child: const Text('بررسی موجودی و ضایعات')),
