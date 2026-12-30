@@ -40,7 +40,46 @@ class Fixture extends Api {
   }
 }
 
+class Devices extends Fixture {
+  bool revoked = false;
+  @override
+  Future<dynamic> call(String path, [Json? body, String? method]) async {
+    if (path == 'catalog') return super.call(path);
+    if (path == 'auth/access') {
+      if (revoked) {
+        token = null;
+        throw const ApiFailure(401, 'expired');
+      }
+      return <String, dynamic>{'revision': 'active'};
+    }
+    if (path == 'profile')
+      return <String, dynamic>{'name': 'Test account', 'phone': '09000000001'};
+    if (path == 'staff')
+      return <String, dynamic>{'events': [], 'sent': [], 'incoming': []};
+    return <Json>[];
+  }
+}
+
 void main() {
+  testWidgets('remote logout clears account and closes a sensitive dialog',
+      (tester) async {
+    final api = Devices()..token = 'test';
+    await tester.pumpWidget(NanYar(client: api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('حساب کاربری'));
+    await tester.pumpAndSettle();
+    expect(find.text('Test account'), findsOneWidget);
+    await tester.tap(find.byTooltip('ویرایش نام'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    api.revoked = true;
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Test account'), findsNothing);
+    expect(find.text('ورود با شماره موبایل'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('customer home switches services on a narrow phone',
       (tester) async {
     tester.view.physicalSize = const Size(340, 740);

@@ -9,6 +9,8 @@ from .staff import Staff
 urlpatterns = [
     path("auth/start", identity.Start.as_view()),
     path("auth/verify", identity.Verify.as_view()),
+    path("auth/access", identity.AccessState.as_view()),
+    path("auth/logout-all", identity.LogoutAll.as_view()),
     path("auth/logout", identity.Logout.as_view()),
     path("profile", views.Profile.as_view()),
     path("addresses", seller.Addresses.as_view()),

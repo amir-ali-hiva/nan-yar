@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:qr_flutter/qr_flutter.dart';
@@ -49,6 +50,52 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> with WidgetsBindingObserver {
+  Timer? heartbeat;
+  String? revision;
+  bool checking = false;
+
+  Future<void> checkAccess() async {
+    if (checking || hidden || api.token == null || revision == null) return;
+    checking = true;
+    final token = api.token;
+    final previous = revision;
+    String? current;
+    try {
+      current = (await api
+          .call('auth/access')
+          .timeout(const Duration(seconds: 5)))['revision'];
+    } catch (_) {
+      // A failed check invalidates the displayed snapshot.
+    } finally {
+      checking = false;
+    }
+    if (!mounted ||
+        hidden ||
+        previous != revision ||
+        (api.token != null && api.token != token) ||
+        current == previous) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() {
+      clearDetails();
+      shops = [];
+      if (api.token == null) {
+        profile = null;
+        counts.clear();
+        slots.clear();
+        uncertain = null;
+        revision = null;
+      }
+    });
+    if (api.token == null && widget.client == null)
+      await storage.delete(key: sessionKey);
+    if (!mounted || hidden) return;
+    if (busy) {
+      reload = true;
+    } else {
+      await refresh();
+    }
+  }
+
   bool hidden = false;
   bool reload = false;
   void clearDetails() {
@@ -60,11 +107,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!mounted || widget.client != null) return;
+    if (!mounted) return;
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
       setState(() {
         hidden = true;
+        shops = [];
         clearDetails();
       });
     } else if (state == AppLifecycleState.resumed && hidden) {
@@ -122,6 +171,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    heartbeat =
+        Timer.periodic(const Duration(seconds: 10), (_) => checkAccess());
     run(() async {
       if (widget.client == null)
         api.token = await storage.read(key: sessionKey);
@@ -132,6 +183,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    heartbeat?.cancel();
     api.dispose();
     super.dispose();
   }
@@ -159,6 +211,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               slots.clear();
               uncertain = null;
             }
+            revision = null;
+            staff = null;
             profile = null;
             history = [];
             businesses = [];
@@ -176,6 +230,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     clearDetails();
     shops = (await api.call('catalog') as List).cast<Json>();
     if (api.token != null) {
+      revision = (await api.call('auth/access'))['revision'];
       profile = await api.call('profile');
       if (widget.client == null) uncertain = await checkout.pending(journalKey);
       final cart = await api.call('cart') as List;
@@ -1132,22 +1187,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         for (final row in business['purchases']) purchase(row, seller: true),
         older(business['purchases'], business: business)
       ],
-      OutlinedButton(
-          onPressed: busy
-              ? null
-              : () => run(() async {
-                    try {
-                      await api.call('auth/logout', {});
-                    } finally {
-                      api.token = null;
-                      if (widget.client == null)
-                        await storage.delete(key: sessionKey);
-                      counts.clear();
-                      slots.clear();
-                      uncertain = null;
-                    }
-                  }),
-          child: const Text('خروج'))
+      for (final all in [false, true])
+        OutlinedButton(
+            onPressed: busy
+                ? null
+                : () => run(() async {
+                      if (all) {
+                        await api.call('auth/logout-all', {});
+                      }
+                      try {
+                        if (!all) await api.call('auth/logout', {});
+                      } finally {
+                        api.token = null;
+                        if (widget.client == null)
+                          await storage.delete(key: sessionKey);
+                        counts.clear();
+                        slots.clear();
+                        uncertain = null;
+                      }
+                    }),
+            child: Text(all ? 'خروج از همه دستگاه‌ها' : 'خروج'))
     ];
   }
 

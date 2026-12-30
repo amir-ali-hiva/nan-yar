@@ -122,11 +122,50 @@ class Verify(APIView):
             user.save()
         if user.is_staff or user.is_superuser or not user.is_active:
             return Response({"detail": "دسترسی مجاز نیست"}, 403)
+        User.objects.select_for_update().get(pk=user.pk)
         token = secrets.token_urlsafe(32)
         Session.objects.create(
             user=user, digest=token_digest(token), expires=now + timedelta(days=14)
         )
         return Response({"token": token})
+
+
+class AccessState(APIView):
+    def get(self, request):
+        from django.db.models import Q
+
+        from .models import Membership, Purchase
+
+        memberships = list(
+            Membership.objects.filter(
+                user=request.user, active=True, business__approved=True
+            )
+            .order_by("pk")
+            .values_list("business_id", "role", "business__period")
+        )
+        live = list(
+            Purchase.objects.filter(
+                Q(customer=request.user)
+                | Q(business_id__in=[m[0] for m in memberships]),
+                state__in=["accepted", "preparing", "ready", "dispatched", "reserved"],
+            )
+            .order_by("pk")
+            .values_list("pk", "operator_id", "version", "business__pickup_suspended")
+        )
+        revision = salted_hmac(
+            "access",
+            json.dumps([request.user.pk, memberships, live]),
+            algorithm="sha256",
+        ).hexdigest()
+        return Response({"revision": revision})
+
+
+class LogoutAll(APIView):
+    @transaction.atomic
+    def post(self, request):
+        User.objects.select_for_update().get(pk=request.user.pk)
+        Session.objects.filter(user=request.user).delete()
+        return Response(status=204)
 
 
 class Logout(APIView):

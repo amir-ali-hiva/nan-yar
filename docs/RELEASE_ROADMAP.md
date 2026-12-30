@@ -93,6 +93,8 @@ Depends on 1.1–1.4 for identity and event attribution. Integrate finance repor
 
 **Gate B.** Link every D1–126 row in the audit to an accepted scenario, automated result or explicit owner-approved deviation. Require customer, operator, manager, owner, courier and administrator journeys against the same staging API. Resolve all High findings and record any residual Medium or Low risk with an owner and review date.
 
+P1.2 verification now includes multi-session logout and a foreground dialog test. Check propagation latency on pilot networks.
+
 ## P2 — Release qualification
 
 | Gate | Required evidence |

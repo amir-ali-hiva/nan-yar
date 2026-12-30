@@ -2,6 +2,10 @@
 
 Baseline [audit](AUDIT.md) and [roadmap](RELEASE_ROADMAP.md). Implementation approved with local-only SMS simulation. Public deployment remains on hold.
 
+## Session revocation
+
+P1.2 partial. Logout-all and access revision checks cover mobile bearer sessions. SQLite session regression passed with concurrent devices and an unrelated account. Dart analysis clean and seven Flutter checks passed including remote logout during an open dialog. Foreground detection is periodic and needs physical device and load checks.
+
 ## Current milestone — P1.2 and delivery coverage
 
 The controlled-test increment for D105–110 is complete through migration 0021. The wider P1.2 gate remains open. Work resumed from f1c4909 with migration 0020 already committed and an otherwise clean tree.

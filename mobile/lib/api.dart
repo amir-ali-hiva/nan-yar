@@ -24,11 +24,13 @@ class Api {
     if (root.isEmpty || (!kDebugMode && !root.startsWith('https://'))) {
       throw 'نشانی امن سرویس تنظیم نشده است';
     }
+    final bearer = token;
     try {
       final request = await _http.openUrl(
           method ?? (body == null ? 'GET' : 'POST'), Uri.parse('$root/$path'));
       request.followRedirects = false;
-      if (token != null) request.headers.set('Authorization', 'Bearer $token');
+      if (bearer != null)
+        request.headers.set('Authorization', 'Bearer $bearer');
       if (body != null) {
         request.headers.contentType = ContentType.json;
         final bytes = utf8.encode(jsonEncode(body));
@@ -41,6 +43,7 @@ class Api {
           .bind(response)
           .join()
           .timeout(const Duration(seconds: 20));
+      if (bearer != token) throw const ApiFailure(401, 'نشست تغییر کرده است');
       if (response.statusCode == 401) token = null;
       final data = raw.isEmpty ? null : jsonDecode(raw);
       if (response.statusCode < 200 || response.statusCode >= 300) {
