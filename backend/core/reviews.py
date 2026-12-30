@@ -13,11 +13,24 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import ModerationTerm, Purchase, Review, ReviewRevision
+from .models import (
+    BookingPolicy,
+    Complaint,
+    ContentReport,
+    Event,
+    Membership,
+    ModerationTerm,
+    Notice,
+    Purchase,
+    Reply,
+    ReplyRevision,
+    Review,
+    ReviewRevision,
+)
 from .workflow import require
 
 
-def summaries(shops):
+def summaries(shops, policy):
     result = {shop.pk: {"comments": []} for shop in shops}
     qs = Review.objects.filter(
         purchase__business_id__in=result.keys(), withdrawn=False, invalid=False
@@ -37,13 +50,13 @@ def summaries(shops):
             data[metric] = dict(
                 count=sum(map(len, group.values())),
                 average=round(mean(mean(v) for v in group.values()), 2)
-                if len(group) >= 5
+                if len(group) >= policy.rating_threshold
                 else None,
             )
     comments = (
         qs.filter(published=True)
         .exclude(text="")
-        .select_related("product", "purchase")
+        .select_related("product", "purchase", "purchase__shortfall", "reply")
         .annotate(
             position=Window(
                 expression=RowNumber(),
@@ -57,6 +70,19 @@ def summaries(shops):
     for r in comments:
         result[r.purchase.business_id]["comments"].append(
             dict(
+                id=r.pk,
+                badge="partial"
+                if hasattr(r.purchase, "shortfall") and r.purchase.state == "completed"
+                else "not_delivered"
+                if r.purchase.state == "not_delivered"
+                else "bakery_cancelled"
+                if r.purchase.state == "bakery_cancelled"
+                else "collection"
+                if r.purchase.window_id
+                else "purchase",
+                reply=dict(text=r.reply.text, edited=bool(r.reply.revisions))
+                if hasattr(r, "reply") and r.reply.published and not r.reply.deleted
+                else None,
                 name=r.display_name or "کاربر نان‌یار",
                 item=r.product.name if r.product_id else "خدمات",
                 text=r.text,
@@ -94,17 +120,25 @@ class Evaluate(APIView):
         )
         if item.business.members.filter(user=request.user, active=True).exists():
             raise PermissionDenied()
-        require(item.state == "completed", "تحویل تأیید نشده است")
-        completed = item.events.get(action="completed")
+        policy = BookingPolicy.current()
+        require(
+            item.state in ("completed", "not_delivered", "bakery_cancelled"),
+            "تحویل تأیید نشده است",
+        )
+        completed = item.events.get(action=item.state)
         require(
             timezone.localdate()
-            <= timezone.localdate(completed.at) + timedelta(days=7),
+            <= timezone.localdate(completed.at) + timedelta(days=policy.rating_days),
             "مهلت ثبت نظر به پایان رسیده است",
         )
         data = Evaluation(data=request.data)
         data.is_valid(raise_exception=True)
         values = data.validated_data
         product = values["product"]
+        require(
+            product is None or item.state == "completed",
+            "برای عدم تحویل فقط امتیاز خدمات مجاز است",
+        )
         require(
             product is None
             or item.lines.filter(product_id=product).exclude(delivered=0).exists(),
@@ -114,7 +148,9 @@ class Evaluate(APIView):
             purchase=item, product_id=product, defaults={"stars": values["stars"]}
         )
         require(
-            not review.invalid and not review.withdrawn and review.revisions < 2,
+            not review.invalid
+            and not review.withdrawn
+            and (new or review.revisions < policy.edit_limit),
             "امکان ویرایش وجود ندارد",
         )
         review.revisions += int(not new)
@@ -125,6 +161,8 @@ class Evaluate(APIView):
             name[0] if values["named"] and name and name[0].isalpha() else ""
         )
         review.published = moderate(review.text)
+        if review.text and review.published and not review.first_publication:
+            review.first_publication = timezone.now()
         review.save()
         ReviewRevision.objects.create(
             review=review, text=review.text, stars=review.stars, withdrawn=False
@@ -148,3 +186,114 @@ class Evaluate(APIView):
                 review=review, text=review.text, stars=review.stars, withdrawn=True
             )
         return Response(status=204)
+
+
+def customer_notice(purchase, actor, action):
+    event = Event.objects.create(purchase=purchase, actor=actor, action=action)
+    Notice.objects.create(user=purchase.customer, event=event)
+
+
+class Complaints(APIView):
+    @transaction.atomic
+    def post(self, request, pk):
+        order = get_object_or_404(Purchase, pk=pk, customer=request.user)
+        text = s.CharField(max_length=1000).run_validation(request.data.get("text"))
+        complaint = Complaint.objects.create(purchase=order, text=text)
+        return Response({"id": complaint.pk}, 201)
+
+
+class Feedback(APIView):
+    @transaction.atomic
+    def post(self, request, pk, action):
+        review = get_object_or_404(
+            Review.objects.select_for_update().exclude(text=""),
+            pk=pk,
+            published=True,
+            invalid=False,
+            withdrawn=False,
+            purchase__business__approved=True,
+        )
+        now = timezone.now()
+        reply = Reply.objects.select_for_update().filter(review=review).first()
+        if action in ("report", "report_reply"):
+            is_reply = action == "report_reply"
+            if is_reply:
+                require(
+                    reply and reply.published and not reply.deleted,
+                    "پاسخ در دسترس نیست",
+                )
+            reason = s.CharField(max_length=500).run_validation(
+                request.data.get("reason")
+            )
+            content = reply if is_reply else review
+            priority = not moderate(content.text)
+            _, created = ContentReport.objects.get_or_create(
+                review=review,
+                reply=is_reply,
+                reporter=request.user,
+                defaults={"reason": reason, "priority": priority},
+            )
+            require(created, "گزارش قبلاً ثبت شده است")
+            if priority:
+                content.published = False
+                content.save(update_fields=["published"])
+            return Response({"ok": True})
+        if action not in ("reply", "delete_reply"):
+            return Response(status=404)
+        member = get_object_or_404(
+            Membership.objects.select_for_update(),
+            business=review.purchase.business,
+            user=request.user,
+            role__in=["owner", "manager"],
+            active=True,
+        )
+        if review.purchase.customer_id == request.user.pk:
+            raise PermissionDenied()
+        policy = BookingPolicy.current()
+        if reply:
+            require(
+                not reply.deleted
+                and (member.role == "owner" or reply.author == request.user),
+                "ویرایش مجاز نیست",
+            )
+            if action == "delete_reply":
+                reply.deleted = now
+                reply.published = False
+            else:
+                require(
+                    reply.revisions < policy.reply_edit_limit
+                    and (
+                        not reply.first_publication
+                        or timezone.localdate()
+                        <= timezone.localdate(reply.first_publication)
+                        + timedelta(days=policy.reply_edit_days)
+                    ),
+                    "مهلت ویرایش پاسخ پایان یافته است",
+                )
+                reply.revisions += 1
+        else:
+            require(
+                action == "reply"
+                and review.first_publication
+                and timezone.localdate()
+                <= timezone.localdate(review.first_publication)
+                + timedelta(days=policy.reply_days),
+                "مهلت پاسخ پایان یافته است",
+            )
+            reply = Reply(review=review, author=request.user)
+        if not reply.deleted:
+            reply.text = s.CharField(max_length=500).run_validation(
+                request.data.get("text")
+            )
+            reply.published = moderate(reply.text)
+            if reply.published and not reply.first_publication:
+                reply.first_publication = now
+                customer_notice(review.purchase, request.user, "reply")
+        reply.save()
+        ReplyRevision.objects.create(
+            reply=reply,
+            editor=request.user,
+            text=reply.text,
+            deleted=bool(reply.deleted),
+        )
+        return Response({"published": reply.published})

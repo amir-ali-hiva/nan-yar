@@ -715,3 +715,50 @@ class WorkflowTests(APITestCase):
         result = act("reject_correction", id=change.pk)
         self.assertEqual(result.data["corrections"][0]["status"], "support")
         self.assertEqual(result.data["amount"], 30)
+
+    def test_complaint_privacy_and_single_official_reply(self):
+        from .models import ContentReport, ReplyRevision
+
+        order = self.post().data
+        self.client.force_authenticate(self.owner)
+        for action in ("accept", "prepare", "ready"):
+            order = self.change(order, action).data
+        self.client.force_authenticate(self.customer)
+        secret = self.client.get("/api/v1/purchases").data[0]["code"]
+        self.client.force_authenticate(self.owner)
+        self.change(order, "deliver", code=secret)
+        self.client.force_authenticate(self.customer)
+        path = f"/api/v1/purchases/{order['id']}"
+        self.assertEqual(
+            self.client.post(
+                path + "/complaints", {"text": "private concern"}, format="json"
+            ).status_code,
+            201,
+        )
+        self.client.post(
+            path + "/reviews", dict(product=None, stars=3, text="sample"), format="json"
+        )
+
+        def comment():
+            return self.client.get("/api/v1/catalog").data[0]["ratings"]["comments"][0]
+
+        self.assertNotIn("purchase", comment())
+        url = f"/api/v1/feedback/{comment()['id']}/"
+
+        def send(action):
+            return self.client.post(
+                url + action, dict(text="reply", reason="spam"), format="json"
+            ).status_code
+
+        self.assertEqual(send("reply"), 404)
+        self.client.force_authenticate(self.owner)
+        self.assertNotIn("private concern", str(self.client.get("/api/v1/seller").data))
+        self.assertEqual(send("reply"), 200)
+        self.assertEqual(comment()["reply"]["text"], "reply")
+        self.assertEqual(send("report"), 200)
+        self.assertEqual(send("report"), 409)
+        self.assertEqual(ContentReport.objects.count(), 1)
+        self.assertEqual(send("delete_reply"), 200)
+        self.assertIsNone(comment()["reply"])
+        self.assertEqual(send("reply"), 409)
+        self.assertEqual(ReplyRevision.objects.count(), 2)

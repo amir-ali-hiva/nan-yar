@@ -37,6 +37,8 @@ Use JSON under /api/v1 without trailing slashes. All routes except catalog and a
 | POST purchases/{id}/payment/dispute_adjustment | Supply adjustment id, reason and explanation. The new deadline covers that adjustment only. |
 | POST purchases/{id}/payment/refund | Record an externally agreed obligation with amount, reason and unique request_id. No funds move. |
 | POST purchases/{id}/payment/report_refund, confirm_refund or dispute_refund | Supply refund id. A manager or owner reports external repayment. Only the customer can confirm or dispute that report. |
+| POST purchases/{id}/complaints | Customer submits private text. Only the customer sees complaints and decisions in purchase responses. |
+| POST feedback/{review_id}/{action} | Send text for reply, an empty body for delete_reply or reason for report and report_reply. Anonymous catalog comments carry a review ID and outcome badge. |
 | POST purchases/{id}/reviews | Send product (null for service), stars (1–5), optional text and named flag. Reuse for edits. |
 | DELETE purchases/{id}/reviews | Withdraw all existing evaluations, or add ?id=ID to withdraw one. |
 

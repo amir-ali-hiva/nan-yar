@@ -3,7 +3,39 @@ import 'api.dart';
 import 'ui.dart';
 
 class ReviewSummary extends StatelessWidget {
-  const ReviewSummary({super.key, required this.data});
+  const ReviewSummary(
+      {super.key,
+      required this.data,
+      required this.manage,
+      required this.feedback});
+  final bool manage;
+  final Future<void> Function(int, String, Json)? feedback;
+  Future<void> act(BuildContext context, Json review, String action) async {
+    if (action == 'delete_reply') {
+      final ok = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+                  title: const Text(
+                      'با حذف پاسخ دیگر امکان پاسخ مجدد وجود ندارد.'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(c, false),
+                        child: const Text('انصراف')),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(c, true),
+                        child: const Text('حذف'))
+                  ]));
+      if (ok == true) await feedback!(review['id'], action, {});
+      return;
+    }
+    final reply = action == 'reply';
+    final value = await ask(context, reply ? 'پاسخ رسمی فروشنده' : 'علت گزارش',
+        numeric: false, initial: reply ? (review['reply']?['text'] ?? '') : '');
+    if (value != null && value.isNotEmpty)
+      await feedback!(
+          review['id'], action, {(reply ? 'text' : 'reason'): value});
+  }
+
   final Json data;
   String score(String key) {
     final entry = data[key];
@@ -22,8 +54,38 @@ class ReviewSummary extends StatelessWidget {
               ListTile(
                   title:
                       Text('${r["name"]} • ${r["item"]} • ★ ${fa(r["stars"])}'),
-                  subtitle:
-                      Text('${r["text"]}${r["edited"] ? " (ویرایش‌شده)" : ""}'))
+                  subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(labels['badge_${r["badge"]}'] ?? ''),
+                        Text(r['text']),
+                        if (r['edited']) Text('ویرایش ${when(r["updated"])}'),
+                        if (r['reply'] != null)
+                          Text(
+                              'پاسخ فروشنده • ${r["reply"]["text"]} ${r["reply"]["edited"] ? "(ویرایش‌شده)" : ""}'),
+                        if (feedback != null)
+                          Wrap(children: [
+                            TextButton(
+                                onPressed: () => act(context, r, 'report'),
+                                child: const Text('گزارش نظر')),
+                            if (r['reply'] != null)
+                              TextButton(
+                                  onPressed: () =>
+                                      act(context, r, 'report_reply'),
+                                  child: const Text('گزارش پاسخ')),
+                            if (manage)
+                              TextButton(
+                                  onPressed: () => act(context, r, 'reply'),
+                                  child: Text(r['reply'] == null
+                                      ? 'پاسخ رسمی'
+                                      : 'ویرایش پاسخ')),
+                            if (manage && r['reply'] != null)
+                              TextButton(
+                                  onPressed: () =>
+                                      act(context, r, 'delete_reply'),
+                                  child: const Text('حذف پاسخ'))
+                          ])
+                      ]))
           ]);
 }
 
@@ -111,7 +173,8 @@ class ReviewForm extends StatelessWidget {
     final subjects = <int?, String>{
       null: 'خدمات فروشنده',
       for (final line in order['items'])
-        if (line['delivered'] != 0) line['product_id']: line['name']
+        if (order['state'] == 'completed' && line['delivered'] != 0)
+          line['product_id']: line['name']
     };
     return ExpansionTile(title: const Text('امتیاز و نظر'), children: [
       for (final entry in subjects.entries)

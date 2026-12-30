@@ -103,7 +103,7 @@ class Catalog(APIView):
                 ),
             )
         )
-        ratings = summaries(shops)
+        ratings = summaries(shops, policy)
         for shop in shops:
             cutoff = now + timedelta(minutes=shop.response_minutes)
             start = now + timedelta(minutes=shop.lead_minutes)
@@ -174,11 +174,14 @@ def purchases():
         "receipt__dispute",
         "stock_review",
         "handover_case",
+        "shortfall",
+        "attendance",
     ).prefetch_related(
         "lines",
         "reviews",
         "receipt__corrections__adjustment__dispute",
         "receipt__refunds",
+        "complaints",
     )
 
 
@@ -254,7 +257,12 @@ def show(item, user):
             result["shortfall"] = item.shortfall.reason
     if item.state in ("unconfirmed", "disputed_delivery"):
         result["escalated"] = bool(item.handover_case.escalated)
-    if customer and item.state == "completed":
+    if customer:
+        result["complaints"] = [
+            dict(text=c.text, decision=c.decision if c.resolved else None)
+            for c in item.complaints.all()
+        ]
+    if customer and item.state in ("completed", "bakery_cancelled", "not_delivered"):
         result["reviews"] = [
             {
                 key: getattr(r, key)

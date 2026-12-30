@@ -45,6 +45,14 @@ class BookingPolicy(m.Model):
         default=3, validators=[MinValueValidator(1)]
     )
     same_day_lead = m.PositiveSmallIntegerField(default=30)
+    rating_threshold = m.PositiveSmallIntegerField(
+        default=5, validators=[MinValueValidator(1)]
+    )
+    rating_days = m.PositiveSmallIntegerField(default=7)
+    edit_limit = m.PositiveSmallIntegerField(default=2)
+    reply_days = m.PositiveSmallIntegerField(default=14)
+    reply_edit_days = m.PositiveSmallIntegerField(default=3)
+    reply_edit_limit = m.PositiveSmallIntegerField(default=2)
     moves = m.PositiveSmallIntegerField(default=2)
 
     def clean(self):
@@ -339,6 +347,7 @@ class Dispute(m.Model):
 
 
 class Review(m.Model):
+    first_publication = m.DateTimeField(null=True, editable=False)
     purchase = m.ForeignKey(Purchase, m.PROTECT, related_name="reviews")
     product = m.ForeignKey(Product, m.PROTECT, null=True)
     stars = m.PositiveSmallIntegerField(
@@ -540,3 +549,49 @@ class Refund(m.Model):
     reported = m.DateTimeField(null=True)
     answered = m.DateTimeField(null=True)
     request_id = m.UUIDField(unique=True)
+
+
+class Reply(m.Model):
+    review = m.OneToOneField(Review, m.PROTECT, related_name="reply")
+    author = m.ForeignKey(User, m.PROTECT)
+    text = m.CharField(max_length=500)
+    published = m.BooleanField(default=False)
+    first_publication = m.DateTimeField(null=True)
+    deleted = m.DateTimeField(null=True)
+    revisions = m.PositiveSmallIntegerField(default=0)
+
+
+class ReplyRevision(m.Model):
+    reply = m.ForeignKey(Reply, m.PROTECT)
+    editor = m.ForeignKey(User, m.PROTECT)
+    text = m.CharField(max_length=500)
+    at = m.DateTimeField(auto_now_add=True)
+    deleted = m.BooleanField(default=False)
+
+
+class ContentReport(m.Model):
+    review = m.ForeignKey(Review, m.PROTECT)
+    reply = m.BooleanField(default=False)
+    reporter = m.ForeignKey(User, m.PROTECT)
+    reason = m.CharField(max_length=500)
+    priority = m.BooleanField(default=False)
+    opened = m.DateTimeField(auto_now_add=True)
+    reviewer = m.ForeignKey(User, m.PROTECT, null=True, related_name="+")
+    decision = m.CharField(max_length=500, blank=True)
+    resolved = m.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(
+                fields=["reporter", "review", "reply"], name="single_report"
+            )
+        ]
+
+
+class Complaint(m.Model):
+    purchase = m.ForeignKey(Purchase, m.PROTECT, related_name="complaints")
+    text = m.CharField(max_length=1000)
+    opened = m.DateTimeField(auto_now_add=True)
+    reviewer = m.ForeignKey(User, m.PROTECT, null=True)
+    decision = m.CharField(max_length=500, blank=True)
+    resolved = m.DateTimeField(null=True)

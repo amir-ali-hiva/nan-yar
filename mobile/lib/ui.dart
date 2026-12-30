@@ -23,6 +23,13 @@ String when(String stamp) {
 }
 
 const labels = {
+  'badge_purchase': 'خرید تأییدشده',
+  'badge_collection': 'دریافت نان تأییدشده',
+  'badge_partial': 'تحویل ناقص',
+  'badge_bakery_cancelled': 'لغو توسط نانوایی',
+  'badge_not_delivered': 'عدم تحویل تأییدشده',
+  'reply': 'پاسخ فروشنده به نظر شما',
+  'complaint_resolved': 'پاسخ پشتیبانی به شکایت',
   'finance_approved': 'اصلاح تأیید شد',
   'finance_seller': 'در انتظار بررسی فروشنده',
   'finance_customer': 'در انتظار بررسی مشتری',

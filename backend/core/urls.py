@@ -1,7 +1,7 @@
 from django.urls import path
 
 from . import identity, payments, seller, views
-from .reviews import Evaluate
+from .reviews import Complaints, Evaluate, Feedback
 from .staff import Staff
 
 urlpatterns = [
@@ -10,6 +10,8 @@ urlpatterns = [
     path("auth/logout", identity.Logout.as_view()),
     path("profile", views.Profile.as_view()),
     path("addresses", seller.Addresses.as_view()),
+    path("purchases/<int:pk>/complaints", Complaints.as_view()),
+    path("feedback/<int:pk>/<str:action>", Feedback.as_view()),
     path("catalog", views.Catalog.as_view()),
     path("cart", views.Cart.as_view()),
     path("purchases/<int:pk>", views.PurchaseDetail.as_view()),

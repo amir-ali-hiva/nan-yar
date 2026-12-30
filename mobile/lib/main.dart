@@ -335,7 +335,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   Text(
                       '${shop["city"]}  ·  ${shop["area"]}  ·  ${shop["kind"] == "home" ? "خانگی" : market ? "آزاد" : "دولتی"}'),
                   if (shop['ratings'] != null)
-                    ReviewSummary(data: shop['ratings']),
+                    ReviewSummary(
+                        data: shop['ratings'],
+                        manage: businesses.any((m) =>
+                            m['business'] == id && m['role'] != 'operator'),
+                        feedback: profile == null || busy
+                            ? null
+                            : (pk, action, body) => run(() async {
+                                  await api.call('feedback/$pk/$action', body);
+                                  await load();
+                                  if (mounted)
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                            content: Text('درخواست ثبت شد')));
+                                })),
                   const Divider(height: 28),
                   for (final p in products)
                     productRow(p, id, shop['per_order']),
@@ -660,7 +673,31 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 TextButton(
                     onPressed: busy ? null : () => courier(row),
                     child: const Text('صدور یا جایگزینی لینک پیک')),
-              if (!seller && state == 'completed')
+              if (!seller) ...[
+                for (final c in row['complaints'] ?? [])
+                  Text(
+                      'شکایت خصوصی • ${c["text"]} • ${c["decision"] ?? "در انتظار بررسی"}'),
+                TextButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            final message = await ask(
+                                context, 'شکایت خصوصی به پشتیبانی',
+                                numeric: false,
+                                hint: 'اطلاعات بانکی را وارد نکنید');
+                            if (message != null && message.isNotEmpty)
+                              await run(() async {
+                                await api.call(
+                                    'purchases/${row["id"]}/complaints',
+                                    {'text': message});
+                                await load();
+                              });
+                          },
+                    child: const Text('ثبت شکایت خصوصی'))
+              ],
+              if (!seller &&
+                  ['completed', 'bakery_cancelled', 'not_delivered']
+                      .contains(state))
                 AbsorbPointer(
                     absorbing: busy,
                     child: ReviewForm(

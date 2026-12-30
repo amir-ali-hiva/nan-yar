@@ -78,6 +78,8 @@ Depends on 1.1–1.2 and delivery identities in 1.4. Resolve question 127 before
 
 ### 1.6 Trust, complaints and reporting
 
+Private complaints, official replies and content reports have initial coverage. Full moderation decisions, management attribution and independent appeals remain open.
+
 Depends on 1.1–1.4 for identity and event attribution. Integrate finance reporting after 1.5. Covers H12 M06 and D51–76.
 
 - Add eligible failure events, period-specific metrics, product averages, sorting, badges, edit timestamps, official replies, reporting, correction rights, appeal independence and private complaint queues. Expose seller performance, stock shortfalls, expiry, exceptional access and support aging.

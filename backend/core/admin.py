@@ -14,6 +14,8 @@ from .models import (
     BookingPolicy,
     BreadType,
     Business,
+    Complaint,
+    ContentReport,
     Correction,
     CourierActivity,
     Dispute,
@@ -28,6 +30,8 @@ from .models import (
     Purchase,
     Receipt,
     Refund,
+    Reply,
+    ReplyRevision,
     Review,
     ReviewRevision,
     Shift,
@@ -129,6 +133,11 @@ site.register(ModerationTerm)
 
 @admin.register(Review, site=site)
 class Moderation(admin.ModelAdmin):
+    def save_model(self, request, obj, form, change):
+        if obj.published and obj.text and not obj.first_publication:
+            obj.first_publication = timezone.now()
+        super().save_model(request, obj, form, change)
+
     list_display = ("purchase", "product", "stars", "published", "withdrawn", "invalid")
     list_filter = ("published", "withdrawn", "invalid")
     readonly_fields = (
@@ -370,3 +379,56 @@ class CorrectionAdmin(History):
     @admin.action(permissions=["change"], description="رد اصلاح رسید")
     def reject(self, request, queryset):
         self.decide(request, queryset, False)
+
+
+site.register(ReplyRevision, History)
+
+
+@admin.register(Reply, site=site)
+class ReplyAdmin(Moderation):
+    readonly_fields = (
+        "review",
+        "author",
+        "text",
+        "first_publication",
+        "deleted",
+        "revisions",
+    )
+    list_display = ("review", "author", "published", "deleted")
+    list_filter = ("published", "deleted")
+
+    def save_model(self, request, obj, form, change):
+        from .reviews import customer_notice
+
+        if obj.published and not obj.first_publication and not obj.deleted:
+            customer_notice(obj.review.purchase, request.user, "reply")
+        super().save_model(request, obj, form, change)
+
+
+@admin.register(Complaint, site=site)
+class ComplaintAdmin(DisputeAdmin):
+    readonly_fields = ("purchase", "text", "opened", "reviewer", "resolved")
+    list_display = ("purchase", "opened", "resolved", "reviewer")
+
+    def save_model(self, request, obj, form, change):
+        from .reviews import customer_notice
+
+        super().save_model(request, obj, form, change)
+        if obj.resolved:
+            customer_notice(obj.purchase, request.user, "complaint_resolved")
+
+
+@admin.register(ContentReport, site=site)
+class ReportAdmin(DisputeAdmin):
+    readonly_fields = (
+        "review",
+        "reply",
+        "reporter",
+        "reason",
+        "priority",
+        "opened",
+        "reviewer",
+        "resolved",
+    )
+    list_display = ("review", "reply", "priority", "opened", "resolved")
+    ordering = ("-priority", "opened")
