@@ -509,6 +509,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   if (shop['ratings'] != null)
                     ReviewSummary(
                         data: shop['ratings'],
+                        more: busy
+                            ? null
+                            : () => run(() async {
+                                  final ratings = shop['ratings'];
+                                  final last = ratings['comments'].last;
+                                  final cursor = Uri(queryParameters: {
+                                    'before': last['id'].toString(),
+                                    'updated': last['updated']
+                                  });
+                                  final page = await api
+                                      .call('catalog/$id/comments$cursor');
+                                  ratings['comments'].addAll(page['comments']);
+                                  ratings['has_more'] = page['has_more'];
+                                }),
                         manage: businesses.any((m) =>
                             m['business'] == id && m['role'] != 'operator'),
                         feedback: profile == null || busy

@@ -5,9 +5,11 @@ import 'ui.dart';
 class ReviewSummary extends StatelessWidget {
   const ReviewSummary(
       {super.key,
+      this.more,
       required this.data,
       required this.manage,
       required this.feedback});
+  final VoidCallback? more;
   final bool manage;
   final Future<void> Function(int, String, Json)? feedback;
   Future<void> act(BuildContext context, Json review, String action) async {
@@ -88,7 +90,9 @@ class ReviewSummary extends StatelessWidget {
                                       act(context, r, 'delete_reply'),
                                   child: const Text('حذف پاسخ'))
                           ])
-                      ]))
+                      ])),
+            if (data['has_more'] == true)
+              TextButton(onPressed: more, child: const Text('نظرهای پیشین'))
           ]);
 }
 

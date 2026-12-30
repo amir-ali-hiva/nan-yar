@@ -122,6 +122,8 @@ D85 category policy and seller overrides tested. Validate pilot ranges and hando
 
 H02 failed access refresh now has a Flutter recovery test. Repeat offline and revoked sessions on devices.
 
+H12 older review pagination tested for timestamp ties, visibility exclusions and paused business denial.
+
 ## P2 — Release qualification
 
 Synthetic 0021 upgrade passed through 0033 on both database engines. Require a successful hosted restore comparison and a timed staging recovery before closing M09.

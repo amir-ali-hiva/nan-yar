@@ -4,17 +4,19 @@ from datetime import timedelta
 from statistics import mean
 
 from django.db import transaction
-from django.db.models import F, Window
+from django.db.models import F, Q, Window
 from django.db.models.functions import RowNumber
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers as s
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import (
     BookingPolicy,
+    Business,
     Complaint,
     ContentReport,
     Event,
@@ -81,36 +83,71 @@ def summaries(shops, policy):
                 order_by=[F("updated").desc(), F("pk").desc()],
             )
         )
-        .filter(position__lte=10)
+        .filter(position__lte=11)
         .order_by("-updated", "-pk")
     )
     for r in comments:
-        result[r.purchase.business_id]["comments"].append(
+        group = result[r.purchase.business_id]
+        if r.position == 11:
+            group["has_more"] = True
+        else:
+            group["comments"].append(public_comment(r, group["period"]))
+    return result
+
+
+def public_comment(r, period):
+    return dict(
+        id=r.pk,
+        previous=r.purchase.period != period,
+        badge="partial"
+        if hasattr(r.purchase, "shortfall") and r.purchase.state == "completed"
+        else "not_delivered"
+        if r.purchase.state == "not_delivered"
+        else "bakery_cancelled"
+        if r.purchase.state
+        in ("bakery_cancelled", "stock_shortfall", "delay_cancelled")
+        else "collection"
+        if r.purchase.window_id
+        else "purchase",
+        reply=dict(text=r.reply.text, edited=bool(r.reply.revisions))
+        if hasattr(r, "reply") and r.reply.published and not r.reply.deleted
+        else None,
+        name=r.display_name or "کاربر نان‌یار",
+        item=r.product.name if r.product_id else "خدمات",
+        text=r.text,
+        stars=r.stars,
+        edited=bool(r.revisions or r.corrected),
+        updated=r.updated,
+    )
+
+
+class OlderComments(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, pk):
+        shop = get_object_or_404(Business, pk=pk, approved=True, paused=False)
+        before = s.IntegerField(min_value=1, max_value=2**63 - 1).run_validation(
+            request.query_params.get("before")
+        )
+        updated = s.DateTimeField().run_validation(request.query_params.get("updated"))
+        rows = list(
+            Review.objects.filter(
+                Q(updated__lt=updated) | Q(updated=updated, pk__lt=before),
+                purchase__business=shop,
+                published=True,
+                withdrawn=False,
+                invalid=False,
+            )
+            .exclude(text="")
+            .select_related("product", "purchase", "purchase__shortfall", "reply")
+            .order_by("-updated", "-pk")[:11]
+        )
+        return Response(
             dict(
-                id=r.pk,
-                previous=r.purchase.period != result[r.purchase.business_id]["period"],
-                badge="partial"
-                if hasattr(r.purchase, "shortfall") and r.purchase.state == "completed"
-                else "not_delivered"
-                if r.purchase.state == "not_delivered"
-                else "bakery_cancelled"
-                if r.purchase.state
-                in ("bakery_cancelled", "stock_shortfall", "delay_cancelled")
-                else "collection"
-                if r.purchase.window_id
-                else "purchase",
-                reply=dict(text=r.reply.text, edited=bool(r.reply.revisions))
-                if hasattr(r, "reply") and r.reply.published and not r.reply.deleted
-                else None,
-                name=r.display_name or "کاربر نان‌یار",
-                item=r.product.name if r.product_id else "خدمات",
-                text=r.text,
-                stars=r.stars,
-                edited=bool(r.revisions or r.corrected),
-                updated=r.updated,
+                comments=[public_comment(r, shop.period) for r in rows[:10]],
+                has_more=len(rows) > 10,
             )
         )
-    return result
 
 
 class Evaluation(s.Serializer):

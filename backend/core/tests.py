@@ -526,6 +526,41 @@ class WorkflowTests(APITestCase):
         self.member.save()
         self.assertEqual(self.client.get(detail).status_code, 404)
 
+    def test_older_public_comments(self):
+        from .models import Review
+
+        for i in range(14):
+            order = Purchase.objects.create(
+                business=self.shop,
+                customer=self.customer,
+                total=30,
+                request_id=uuid4(),
+                state="completed",
+            )
+            Review.objects.create(
+                purchase=order,
+                stars=4,
+                text=str(i),
+                published=i != 0,
+                withdrawn=i == 1,
+                invalid=i == 2,
+            )
+        Review.objects.update(updated=self.now)
+        self.client.force_authenticate(None)
+        ratings = self.client.get("/api/v1/catalog").data[0]["ratings"]
+        self.assertTrue(ratings["has_more"])
+        self.assertEqual(len(ratings["comments"]), 10)
+        last = ratings["comments"][-1]
+        url = f"/api/v1/catalog/{self.shop.pk}/comments"
+        params = dict(before=last["id"], updated=last["updated"].isoformat())
+        page = self.client.get(url, params).data
+        self.assertFalse(page["has_more"])
+        self.assertEqual([r["text"] for r in page["comments"]], ["3"])
+        self.assertNotIn(self.customer.username, str(page))
+        self.shop.paused = True
+        self.shop.save()
+        self.assertEqual(self.client.get(url, params).status_code, 404)
+
     def test_product_and_experience_weights(self):
         from .models import BookingPolicy, Review
 

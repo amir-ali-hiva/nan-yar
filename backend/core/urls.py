@@ -5,7 +5,7 @@ from .location import DeliveryQuotes
 from .moderation import ChallengeDecision
 from .ownership import Ownership
 from .reports import SellerReport
-from .reviews import Complaints, Evaluate, Feedback
+from .reviews import Complaints, Evaluate, Feedback, OlderComments
 from .staff import Staff
 from .support import ExceptionalAccess
 
@@ -21,6 +21,7 @@ urlpatterns = [
     path("purchases/<int:pk>/complaints", Complaints.as_view()),
     path("moderation/<int:pk>", ChallengeDecision.as_view()),
     path("feedback/<int:pk>/<str:action>", Feedback.as_view()),
+    path("catalog/<int:pk>/comments", OlderComments.as_view()),
     path("catalog", views.Catalog.as_view()),
     path("cart", views.Cart.as_view()),
     path("purchases/<int:pk>", views.PurchaseDetail.as_view()),
