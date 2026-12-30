@@ -23,6 +23,10 @@ String when(String stamp) {
 }
 
 const labels = {
+  'amend': 'پیشنهاد اصلاح سفارش',
+  'amend_reminder': 'یادآوری اصلاح سفارش',
+  'amend_accepted': 'پیشنهاد اصلاح پذیرفته شد',
+  'stock_shortfall': 'لغو به علت کسری فروشنده',
   'courier_extended': 'تمدید دسترسی پیک',
   'start_work': 'آغاز پخت',
   'end_work': 'اتمام پخت',

@@ -166,6 +166,7 @@ class Operations(APITestCase):
                 appeal_hours=24,
                 unseen_hours=48,
                 credit_days=7,
+                amendment_minutes=15,
                 courier_after_eta=60,
                 courier_cap=180,
                 extension_count=1,

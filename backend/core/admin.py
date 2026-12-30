@@ -9,6 +9,7 @@ from .models import (
     AddressAccess,
     Adjustment,
     AdjustmentDispute,
+    Amendment,
     AttendanceCase,
     Batch,
     BookingPolicy,
@@ -497,3 +498,6 @@ class TransferAdmin(History):
     @admin.action(permissions=["change"], description="رد انتقال")
     def reject(self, request, queryset):
         self.decide(request, queryset, False)
+
+
+site.register(Amendment, History)

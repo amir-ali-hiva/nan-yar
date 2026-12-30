@@ -59,6 +59,9 @@ class BookingPolicy(m.Model):
     extension_minutes = m.PositiveSmallIntegerField(
         default=30, validators=[MinValueValidator(1)]
     )
+    amendment_minutes = m.PositiveSmallIntegerField(
+        default=15, validators=[MinValueValidator(1)]
+    )
     moves = m.PositiveSmallIntegerField(default=2)
 
     def clean(self):
@@ -686,3 +689,17 @@ class Transfer(m.Model):
                 fields=["business"], condition=Q(resolved=None), name="one_transfer"
             )
         ]
+
+
+class Amendment(m.Model):
+    purchase = m.OneToOneField(Purchase, m.PROTECT, related_name="amendment")
+    actor = m.ForeignKey(User, m.PROTECT)
+    reason = m.CharField(max_length=500)
+    proposed = m.JSONField()
+    original = m.JSONField()
+    created = m.DateTimeField(auto_now_add=True)
+    expires = m.DateTimeField()
+    reminded = m.BooleanField(default=False)
+    outcome = m.CharField(max_length=30, blank=True)
+    resolved = m.DateTimeField(null=True)
+    removed = m.JSONField(default=list)

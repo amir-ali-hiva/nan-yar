@@ -914,3 +914,53 @@ class WorkflowTests(APITestCase):
         self.assertEqual(scores["service"]["count"], 0)
         self.client.force_authenticate(self.owner)
         self.assertEqual(self.client.get("/api/v1/seller").data, [])
+
+    def propose_change(self):
+        order = self.post().data
+        self.client.force_authenticate(self.owner)
+        order = self.change(order, "accept").data
+        product = Product.objects.create(name="Alt", business=self.shop, price=8)
+        batch = Batch.objects.create(
+            product=product,
+            baked=self.now,
+            fresh_until=self.now + timedelta(hours=1),
+            available=2,
+        )
+        change = dict(line=order["items"][0]["line"], keep=1, substitute=product.pk)
+        proposal = self.change(order, "amend", changes=[change], reason="loss")
+        self.assertEqual(proposal.status_code, 200)
+        batch.refresh_from_db()
+        self.assertEqual(batch.available, 0)
+        self.assertEqual(proposal.data["total"], 30)
+        self.assertEqual(
+            self.change(
+                proposal.data, "amend", changes=[change], reason="loss"
+            ).status_code,
+            409,
+        )
+        self.client.force_authenticate(self.customer)
+        return proposal.data, batch
+
+    def test_substitute_requires_consent(self):
+        row, batch = self.propose_change()
+        result = self.change(row, "accept_change")
+        self.assertEqual(result.data["total"], 26)
+        self.assertEqual(len(result.data["items"]), 2)
+
+    def test_remove_substitute(self):
+        row, batch = self.propose_change()
+        result = self.change(row, "accept_change", removed=[row["items"][0]["line"]])
+        self.assertEqual(result.data["total"], 10)
+        batch.refresh_from_db()
+        self.assertEqual(batch.available, 2)
+
+    def test_amendment_timeout(self):
+        from .models import Amendment
+
+        row, batch = self.propose_change()
+        Amendment.objects.update(expires=self.now)
+        call_command("expire")
+        call_command("expire")
+        self.assertEqual(Purchase.objects.get().state, "stock_shortfall")
+        batch.refresh_from_db()
+        self.assertEqual(batch.available, 2)

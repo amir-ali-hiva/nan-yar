@@ -48,6 +48,9 @@ class ActionInput(s.Serializer):
     action = s.ChoiceField(
         choices=[
             "cancel",
+            "amend",
+            "accept_change",
+            "reject_change",
             "report_absence",
             "appeal",
             "shortfall",
@@ -70,6 +73,8 @@ class ActionInput(s.Serializer):
         ]
     )
     version = s.IntegerField(min_value=0)
+    changes = s.ListField(child=s.DictField(), required=False, max_length=100)
+    removed = s.ListField(child=s.IntegerField(min_value=1), required=False)
     work = s.IntegerField(required=False, min_value=1)
     delivered = s.DictField(child=s.IntegerField(min_value=0), required=False)
     reason = s.CharField(required=False, max_length=500)
@@ -191,6 +196,7 @@ CLOSED = (
     "no_show",
     "excused",
     "bakery_cancelled",
+    "stock_shortfall",
 )
 
 
@@ -202,6 +208,7 @@ def purchases():
         "receipt__dispute",
         "stock_review",
         "handover_case",
+        "amendment",
         "shortfall",
         "attendance",
     ).prefetch_related(
@@ -286,6 +293,7 @@ def show(item, user):
         items=[
             dict(
                 line=l.pk,
+                stock=l.batch_id is not None,
                 delivered=l.delivered,
                 product_id=l.product_id,
                 name=l.name,
@@ -296,6 +304,15 @@ def show(item, user):
             if not reconcile or l.product_id not in released
         ],
     )
+    change = getattr(item, "amendment", None)
+    if change:
+        result["amendment"] = dict(
+            reason=change.reason,
+            original=change.original,
+            proposed=change.proposed,
+            expires=change.expires,
+            outcome=change.outcome,
+        )
     if item.window_id:
         result["end"] = item.window.end
         result["created"] = item.created
@@ -316,7 +333,12 @@ def show(item, user):
             dict(text=c.text, decision=c.decision if c.resolved else None)
             for c in item.complaints.all()
         ]
-    if customer and item.state in ("completed", "bakery_cancelled", "not_delivered"):
+    if customer and item.state in (
+        "completed",
+        "bakery_cancelled",
+        "not_delivered",
+        "stock_shortfall",
+    ):
         result["reviews"] = [
             {
                 key: getattr(r, key)

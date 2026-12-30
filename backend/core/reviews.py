@@ -80,7 +80,7 @@ def summaries(shops, policy):
                 else "not_delivered"
                 if r.purchase.state == "not_delivered"
                 else "bakery_cancelled"
-                if r.purchase.state == "bakery_cancelled"
+                if r.purchase.state in ("bakery_cancelled", "stock_shortfall")
                 else "collection"
                 if r.purchase.window_id
                 else "purchase",
@@ -126,7 +126,8 @@ class Evaluate(APIView):
             raise PermissionDenied()
         policy = BookingPolicy.current()
         require(
-            item.state in ("completed", "not_delivered", "bakery_cancelled"),
+            item.state
+            in ("completed", "not_delivered", "bakery_cancelled", "stock_shortfall"),
             "تحویل تأیید نشده است",
         )
         completed = item.events.get(action=item.state)

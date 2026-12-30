@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:qr_flutter/qr_flutter.dart';
 import 'checkout.dart';
+import 'amendment.dart';
 import 'api.dart';
 import 'ui.dart';
 import 'seller.dart';
@@ -619,6 +620,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     });
   }
 
+  Future<void> amend(Json row, String action, Json data) => run(() async {
+        await api.call('purchases/${row["id"]}/actions',
+            {'action': action, 'version': row['version'], ...data});
+        await load();
+      });
   Future<void> reconcile(Json row) async {
     final decisions = <Json>[];
     for (final item in row['items']) {
@@ -690,29 +696,33 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         : null;
     final state = row['state'];
     final pendingCancel = row['cancel_requested'] == true;
-    final actions = pendingCancel
-        ? (seller
-            ? [
-                'approve_cancel',
-                'deny_cancel',
-                if (state == 'accepted') 'prepare',
-                if (state == 'preparing') 'ready'
-              ]
-            : <String>[])
-        : seller
-            ? (state == 'ready' && row['area'] != ''
-                ? ['dispatch']
-                : sellerActions[state] ?? <String>[])
-            : state == 'unconfirmed'
-                ? ['confirm_delivery', 'dispute_delivery']
-                : state == 'reserved'
-                    ? [if (row['can_move'] == true) 'move', 'cancel']
-                    : ['reported', 'referred'].contains(state)
-                        ? ['appeal']
-                        : ['pending', 'accepted', 'preparing', 'ready']
-                                .contains(state)
-                            ? ['cancel']
-                            : <String>[];
+    final proposal = row['amendment'];
+    final pendingChange = proposal != null && proposal['outcome'] == '';
+    final actions = pendingChange
+        ? <String>[]
+        : pendingCancel
+            ? (seller
+                ? [
+                    'approve_cancel',
+                    'deny_cancel',
+                    if (state == 'accepted') 'prepare',
+                    if (state == 'preparing') 'ready'
+                  ]
+                : <String>[])
+            : seller
+                ? (state == 'ready' && row['area'] != ''
+                    ? ['dispatch']
+                    : sellerActions[state] ?? <String>[])
+                : state == 'unconfirmed'
+                    ? ['confirm_delivery', 'dispute_delivery']
+                    : state == 'reserved'
+                        ? [if (row['can_move'] == true) 'move', 'cancel']
+                        : ['reported', 'referred'].contains(state)
+                            ? ['appeal']
+                            : ['pending', 'accepted', 'preparing', 'ready']
+                                    .contains(state)
+                                ? ['cancel']
+                                : <String>[];
     return Card(
         child: Padding(
             padding: const EdgeInsets.all(16),
@@ -750,6 +760,27 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       .contains(state))
                 AbsorbPointer(
                     absorbing: busy, child: Assignment(row, shop, changeStaff)),
+              if (shop != null &&
+                  proposal == null &&
+                  !pendingCancel &&
+                  ['accepted', 'preparing', 'ready'].contains(state) &&
+                  row['items'].any((l) => l['stock'] == true))
+                TextButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            final data =
+                                await proposeChange(context, row, shop);
+                            if (data != null) await amend(row, 'amend', data);
+                          },
+                    child: const Text('پیشنهاد اصلاح به علت کسری')),
+              if (pendingChange)
+                AmendmentCard(
+                    key: ValueKey(row['id']),
+                    row: row,
+                    seller: seller,
+                    busy: busy,
+                    send: (action, data) => amend(row, action, data)),
               if (pendingCancel)
                 const Text('درخواست لغو در انتظار پاسخ فروشنده'),
               if (row['shortfall'] != null)
@@ -811,8 +842,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     child: const Text('ثبت شکایت خصوصی'))
               ],
               if (!seller &&
-                  ['completed', 'bakery_cancelled', 'not_delivered']
-                      .contains(state))
+                  [
+                    'completed',
+                    'bakery_cancelled',
+                    'stock_shortfall',
+                    'not_delivered'
+                  ].contains(state))
                 AbsorbPointer(
                     absorbing: busy,
                     child: ReviewForm(

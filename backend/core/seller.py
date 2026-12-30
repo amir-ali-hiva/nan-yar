@@ -324,7 +324,7 @@ class Reconcile(APIView):
         item = get_object_or_404(
             Purchase.objects.select_for_update().exclude(customer=request.user),
             pk=pk,
-            state="cancelled",
+            state__in=["cancelled", "stock_shortfall"],
         )
         get_object_or_404(
             Membership.objects.select_for_update(),

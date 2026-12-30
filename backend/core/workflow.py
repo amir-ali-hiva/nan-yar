@@ -482,7 +482,7 @@ def timeout_cancel(item, now):
         return finish(item, None, item.state, "cancel_timeout")
 
 
-def cancel_accepted(item, user):
+def cancel_accepted(item, user, state="cancelled"):
     from .production import release_work
 
     release_work(item)
@@ -492,7 +492,7 @@ def cancel_accepted(item, user):
     ):
         StockReview.objects.create(purchase=item)
     item.cancel_requested_at = None
-    return finish(item, user, "cancelled")
+    return finish(item, user, state)
 
 
 @transaction.atomic
@@ -534,6 +534,25 @@ def transition(user, pk, data):
         return finish(item, user, "disputed_delivery")
     if not customer and action == "unconfirmed":
         return unconfirmed(item, data.get("reason"), actor=user)
+    from .amendments import propose, resolve
+
+    if not customer and action == "amend":
+        return propose(item, user, data, now)
+    change = getattr(item, "amendment", None)
+    if change and not change.resolved:
+        if now >= change.expires:
+            return resolve(item, None, "expired")
+        if customer and action in ("accept_change", "reject_change", "cancel"):
+            return resolve(
+                item,
+                user,
+                "accepted" if action == "accept_change" else "rejected",
+                data.get("removed", []),
+            )
+        require(
+            action in ("prepare", "ready", "start_work", "end_work"),
+            "اصلاح سفارش در انتظار پاسخ مشتری است",
+        )
     if state == "arrived" and not customer and action == "shortfall":
         return shortfall(item, user, data)
     if state == "unresolved" and not customer and action == "report_absence":

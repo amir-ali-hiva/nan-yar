@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from core.amendments import sweep
 from core.models import (
     Challenge,
     Event,
@@ -20,6 +21,7 @@ from django.utils import timezone
 class Command(BaseCommand):
     def handle(self, *args, **kwargs):
         now = timezone.now()
+        sweep(now)
         process_attendance(now)
         expire_corrections(now)
         due = Purchase.objects.filter(
