@@ -293,6 +293,7 @@ def show(item, user):
         state=item.state,
         deadline=item.deadline,
         total=item.total,
+        city=item.destination_city,
         area=item.area,
         approx_km=round(item.distance_km) if item.distance_km is not None else None,
         fee=item.fee,
@@ -394,11 +395,27 @@ def show(item, user):
     if "destination" in result:
         result.update(point=item.destination_point, instructions=item.instructions)
     if (
-        item.proposed_pickup
+        customer
+        and item.proposed_pickup
         and not item.business.pickup_suspended
         and item.state in ("accepted", "preparing", "ready")
     ):
         result["proposed_pickup"] = item.proposed_pickup
+    if (
+        not customer
+        and not item.destination
+        and item.business.kind == "home"
+        and item.state in ("accepted", "preparing", "ready")
+        and item.business.pickup_enabled
+        and not item.business.pickup_suspended
+        and not item.proposed_pickup
+        and (item.business.separate_pickup or item.business.pickup)
+        != item.agreed_pickup
+        and item.business.members.filter(
+            user=user, active=True, role__in=["owner", "manager"]
+        ).exists()
+    ):
+        result["can_change_pickup"] = True
     if customer and item.state in ("reserved", "ready", "dispatched"):
         result["code"] = code(item)
     if (
@@ -586,6 +603,7 @@ class Dashboard(APIView):
                     else [],
                     membership=m.pk,
                     coverage=dict(
+                        public=m.business.visibility == "D",
                         province=m.business.province,
                         latitude=m.business.latitude,
                         longitude=m.business.longitude,

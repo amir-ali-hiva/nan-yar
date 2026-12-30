@@ -34,7 +34,7 @@ def distance(shop, address):
 
 def quote(shop, address):
     if shop.distance_bands:
-        if address.latitude is None or shop.latitude is None:
+        if None in (address.latitude, address.longitude, shop.latitude, shop.longitude):
             return None
         km = distance(shop, address)
         for band in shop.distance_bands:
@@ -88,6 +88,7 @@ class Coverage(s.Serializer):
 
 
 class Visibility(s.Serializer):
+    pickup = s.CharField(max_length=300, required=False)
     visibility = s.ChoiceField(choices=list("ABCD"))
     pickup_enabled = s.BooleanField()
     separate_pickup = s.CharField(allow_blank=True, max_length=300)

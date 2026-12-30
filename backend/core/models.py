@@ -285,6 +285,7 @@ class Purchase(m.Model):
     request_id = m.UUIDField()
     fingerprint = m.CharField(max_length=64)
     total = m.PositiveBigIntegerField()
+    destination_city = m.CharField(max_length=60, blank=True)
     destination = m.CharField(max_length=300, blank=True)
     area = m.CharField(max_length=80, blank=True)
     fee = m.PositiveIntegerField(default=0)

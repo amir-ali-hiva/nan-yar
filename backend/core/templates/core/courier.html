@@ -16,7 +16,7 @@
 <strong>{{ error }}</strong>
 {% if order %}
 <p>{{ order.customer.first_name }} • {{ order.customer.username }}</p>
-<p>{{ order.business.city }}، {{ order.area }}، {{ order.destination }}</p>
+<p>{{ order.destination_city|default:order.business.city }}، {{ order.area }}، {{ order.destination }}</p>
 <p>{{ order.instructions }}</p>{% if order.destination_point %}<p dir="ltr">{{ order.destination_point.0 }} , {{ order.destination_point.1 }}</p>{% endif %}
 <form method="post">{% csrf_token %}
 {% if paid %}دریافت وجه قبلاً ثبت شده است.

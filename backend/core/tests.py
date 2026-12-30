@@ -105,6 +105,129 @@ class WorkflowTests(APITestCase):
         self.assertEqual(ratings["quality"]["count"], 0)
         self.assertEqual(ratings["service"]["count"], 1)
 
+    def manage_location(self, action, **data):
+        self.client.force_authenticate(self.owner)
+        try:
+            return self.client.post(
+                f"/api/v1/seller/{self.shop.pk}/{action}", data, format="json"
+            )
+        finally:
+            self.client.force_authenticate(self.customer)
+
+    def test_pickup_consent_and_emergency(self):
+        self.shop.area = "neighborhood"
+        self.shop.save()
+        row = self.post().data
+        self.client.force_authenticate(self.owner)
+        row = self.change(row, "accept").data
+        options = dict(visibility="D", pickup_enabled=True, separate_pickup="")
+        self.assertEqual(self.manage_location("privacy", **options).status_code, 400)
+        self.assertEqual(
+            self.manage_location("privacy", confirm=True, **options).status_code, 200
+        )
+        self.assertEqual(
+            self.client.get("/api/v1/catalog").data[0]["public_address"], "private"
+        )
+        options.update(visibility="A")
+        self.assertEqual(self.manage_location("privacy", **options).status_code, 400)
+        options.update(separate_pickup="meeting point", pickup="changed home")
+        self.assertEqual(self.manage_location("privacy", **options).status_code, 200)
+        profile = self.client.get("/api/v1/catalog").data[0]
+        self.assertEqual(
+            (profile["area"], profile["public_address"], profile["public_point"]),
+            ("", "", []),
+        )
+        for decision in ("decline_pickup", "accept_pickup"):
+            self.client.force_authenticate(self.owner)
+            self.assertTrue(
+                self.client.get("/api/v1/seller").data[0]["purchases"][0][
+                    "can_change_pickup"
+                ]
+            )
+            response = self.change(row, "change_pickup")
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("proposed_pickup", response.data)
+            self.client.force_authenticate(self.customer)
+            row = self.client.get("/api/v1/purchases").data[0]
+            self.assertEqual(row["pickup"], "private")
+            self.assertEqual(row["proposed_pickup"], "meeting point")
+            row = self.change(row, decision).data
+            self.assertEqual(
+                row["pickup"],
+                "private" if decision == "decline_pickup" else "meeting point",
+            )
+        self.assertEqual(
+            self.manage_location("privacy", emergency=True, **options).status_code, 200
+        )
+        self.assertNotIn("pickup", self.client.get("/api/v1/purchases").data[0])
+        self.data["request_id"] = str(uuid4())
+        self.assertEqual(self.post().status_code, 409)
+
+    def test_radius_quotes_and_address_snapshot(self):
+        bands = [
+            dict(km=1, fee=0, transport_minutes=5),
+            dict(km=3, fee=9, transport_minutes=10),
+        ]
+        origin = dict(province="P", latitude=35, longitude=51)
+        self.assertEqual(
+            self.manage_location("coverage", bands=bands[::-1], **origin).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.manage_location("coverage", bands=bands, **origin).status_code, 200
+        )
+        path = f"/api/v1/delivery-quotes/{self.shop.pk}"
+        addr = dict(city="City", area="A", details="Unit", instructions="Bell")
+
+        def save(**fields):
+            return self.client.post(
+                "/api/v1/addresses", {**addr, **fields}, format="json"
+            )
+
+        addr["id"] = save().data["id"]
+        self.data.update(address=addr["id"])
+        self.assertEqual(self.client.get(path).data, [])
+        self.assertEqual(self.post().status_code, 409)
+        self.assertEqual(save(latitude=36, longitude=51).status_code, 200)
+        self.assertEqual(self.client.get(path).data, [])
+        self.assertEqual(save(latitude=35.02, longitude=51).status_code, 200)
+        self.assertEqual(save(longitude=None).status_code, 400)
+        self.assertEqual(
+            self.client.get(path).data, [dict(id=addr["id"], fee=9, minutes=10)]
+        )
+        self.assertEqual(self.post().status_code, 409)
+        self.data.update(total=39)
+        row = self.post().data
+        save(latitude=None, longitude=None, instructions="")
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.client.get(path).data, [])
+        before = self.client.get("/api/v1/seller").data[0]["purchases"][0]
+        self.assertEqual((before["city"], before["approx_km"]), ("City", 2))
+        for key in ("point", "instructions", "destination", "contact"):
+            self.assertNotIn(key, before)
+        after = self.change(row, "accept").data
+        self.assertEqual(after["point"], [35.02, 51])
+        self.assertEqual(after["instructions"], "Bell")
+
+    def test_zone_requires_matching_province(self):
+        self.shop.city = "City"
+        self.shop.province = "P"
+        self.shop.save()
+        self.shop.zones.create(area="A", fee=0, transport_minutes=15)
+        address = self.customer.address_set.create(
+            city="City", province="Other", area="A", details="Unit"
+        )
+        path = f"/api/v1/delivery-quotes/{self.shop.pk}"
+        self.data.update(address=address.pk)
+        self.assertEqual(self.client.get(path).data, [])
+        self.assertEqual(self.post().status_code, 409)
+        address.province = "P"
+        address.save()
+        self.assertEqual(
+            self.client.get(path).data, [dict(id=address.pk, fee=0, minutes=15)]
+        )
+        self.assertIn("id", self.post().data)
+
     def test_delivery_privacy(self):
         self.shop.city = "City"
         self.shop.save()
@@ -153,7 +276,9 @@ class WorkflowTests(APITestCase):
         from django.test import Client
 
         order = self.post().data
-        Purchase.objects.update(state="ready", area="A", destination="Door17")
+        Purchase.objects.update(
+            state="ready", area="A", destination_city="OtherCity", destination="Door17"
+        )
         self.client.force_authenticate(self.owner)
         row = self.change(order, "dispatch").data
 
@@ -173,6 +298,7 @@ class WorkflowTests(APITestCase):
         otp = courier.post(path, {"action": "send"}).context["local_code"]
         response = courier.post(path, {"action": "verify", "otp": otp}, follow=True)
         self.assertContains(response, "Door17")
+        self.assertContains(response, "OtherCity")
         self.client.force_authenticate(self.customer)
         code = self.client.get("/api/v1/purchases").data[0]["code"]
         result = courier.post(

@@ -119,6 +119,8 @@ class Manage(APIView):
             form = Visibility(data=request.data)
             form.is_valid(raise_exception=True)
             data = form.validated_data
+            if not data["emergency"]:
+                shop.pickup = data.get("pickup", shop.pickup)
             shop.pickup_suspended = data["emergency"]
             shop.pickup_enabled = data["pickup_enabled"] and not shop.pickup_suspended
             shop.visibility = "A" if shop.pickup_suspended else data["visibility"]
@@ -290,6 +292,8 @@ class AddressInput(s.ModelSerializer):
     def validate(self, data):
         from .location import coordinates
 
+        if ("latitude" in data) != ("longitude" in data):
+            raise s.ValidationError({"detail": "هر دو مختصات را با هم وارد یا پاک کنید"})
         coordinates(data)
         return data
 

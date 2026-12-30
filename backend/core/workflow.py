@@ -351,6 +351,7 @@ def checkout(user, data):
         total=total,
         area=area,
         destination=destination,
+        destination_city=address.city if delivery else "",
         destination_point=[address.latitude, address.longitude]
         if delivery and address.latitude is not None
         else [],
