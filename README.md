@@ -75,6 +75,12 @@ Keep NANYAR_ENV unset outside development. Set a random SECRET_KEY of at least 5
 
 The deployment check leaves HSTS subdomains and preloading disabled by default. Review the real domain and HTTPS coverage before opting in with HSTS_SUBDOMAINS=1 and HSTS_PRELOAD=1. Redact courier paths from HTTP access logs. Local SMS simulation must never be exposed publicly.
 
+## Android distribution checks
+
+Debug and release require a configured Android SDK, JDK 17 and the Flutter toolchain. Check them with `flutter doctor -v`. Keep the existing application ID until distribution ownership is confirmed. Use a protected release environment with the Android build-tools directory and Flutter on PATH. Supply NANYAR_KEYSTORE as an absolute local path outside version control and NANYAR_STORE_PASSWORD, NANYAR_KEY_ALIAS and NANYAR_KEY_PASSWORD via the release secret store. Never paste passwords into source or commit signing material.
+
+Run `./scripts/build-release.ps1 -ApiUrl $ApprovedHttpsEndpoint` on Windows with the approved endpoint ending in /api/v1. The script checks required inputs, builds, verifies the APK signature and prints the certificate and artifact hash. Compare the signer fingerprint to the approved one before installation. Direct Gradle builds without signing environment variables are unsuitable for distribution. This configuration is unverified until the SDK and signing credentials are available.
+
 ## Release gaps
 
 Outstanding work includes photo uploads, mapped discovery and radius-based fees, ownership changes, independent reservation pools and shared production scheduling, pre-orders, amendments, late cancellations, courier extensions, courier correction requests, financial evidence and refund escalation, moderation appeals and escalation, management-period ratings, penalties, delivery reminders, production integrations, broader admin controls, final branding, device testing and deployment rehearsals. Do not launch the pilot from this build.

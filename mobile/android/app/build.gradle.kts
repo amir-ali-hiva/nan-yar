@@ -14,8 +14,20 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    val keystore = providers.environmentVariable("NANYAR_KEYSTORE").orNull
+    if (!keystore.isNullOrBlank()) {
+        val signing = signingConfigs.create("distribution") {
+            storeFile = file(keystore)
+            storePassword = providers.environmentVariable("NANYAR_STORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("NANYAR_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("NANYAR_KEY_PASSWORD").get()
+        }
+        buildTypes.getByName("release") {
+            signingConfig = signing
+        }
+    }
+
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "ir.nanyar.nanyar"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
