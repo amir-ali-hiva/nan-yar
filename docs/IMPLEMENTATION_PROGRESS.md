@@ -14,6 +14,10 @@ D112–113 migration 0022 adds per-order requests, scoped decisions in the MFA a
 
 D28–29 migration 0023 records product groups, limits and usage per window. Flutter seller forms configure groups and customer selection checks unit demand. Tested mixed-line rollback, movement, release, managed share rounding and five buyers racing for one line with capacity unused elsewhere. PostgreSQL 60 passed, SQLite 57 passed and 3 locking skips, Flutter 9 passed, Dart analysis clean. No model drift. Real bakery configurations remain unverified.
 
+## P1.3 reservation timing and late cancellations
+
+Migration 0024 snapshots D25 correction minutes at booking. D26 preview and stale late-status rejection preserve the original booking clock. D17 counts complete groups in a configurable rolling window separately from confirmed no-shows. PostgreSQL 62 passed, SQLite 59 passed with 3 lock skips, Flutter 9 passed and Dart analysis clean. No penalty tiers have been assumed or enabled.
+
 ## Current milestone — P1.2 and delivery coverage
 
 The controlled-test increment for D105–110 is complete through migration 0021. The wider P1.2 gate remains open. Work resumed from f1c4909 with migration 0020 already committed and an otherwise clean tree.

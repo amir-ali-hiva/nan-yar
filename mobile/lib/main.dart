@@ -671,6 +671,28 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     child: const Text('بازگشت'))
               ]));
       if (next == null) return;
+      Json? preview;
+      await run(() async {
+        preview = await api
+            .call('purchases/${order["id"]}/move-preview?window=$next');
+      });
+      if (!mounted || preview == null || hidden) return;
+      final approved = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+                  title: Text('تغییر به ${when(preview!["start"])}'),
+                  content: Text(
+                      'مهلت لغو آزاد • ${when(preview!["free_until"])}${preview!["late"] == true ? "\nهشدار: لغو پس از این تغییر، دیرهنگام محسوب می‌شود." : ""}'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(c),
+                        child: const Text('بازگشت')),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(c, true),
+                        child: const Text('تأیید تغییر نوبت'))
+                  ]));
+      if (approved != true) return;
+      data['expected_late'] = preview!['late'];
       data['window'] = next;
     }
     if ([
@@ -1153,6 +1175,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                               'profile', {'name': name}, 'PATCH');
                         });
                     })),
+      if (profile!['attendance'] case final Map stats)
+        ListTile(
+            title: Text(
+                'لغو دیرهنگام در ${fa(stats["days"])} روز • ${fa(stats["late"])}'),
+            subtitle: Text(
+                'معادل ${fa(stats["equivalent"])} عدم حضور • مجموع عدم حضور قطعی ${fa(stats["confirmed_all_time"])}')),
       ExpansionTile(title: const Text('نشانی‌ها'), children: [
         for (final a in addresses)
           ListTile(

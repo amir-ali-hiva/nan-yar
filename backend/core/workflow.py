@@ -86,10 +86,35 @@ def record(item, user, action):
     )
 
 
-def cancellation_cutoff(item):
-    start = item.window.start
+def attendance_summary(user, now):
+    policy = BookingPolicy.current()
+    recent = Event.objects.filter(
+        purchase__customer=user,
+        purchase__window__isnull=False,
+        action="late_cancel",
+        at__gt=now - timedelta(days=policy.late_days),
+        at__lte=now,
+    ).count()
+    confirmed = Purchase.objects.filter(
+        customer=user, window__isnull=False, state="no_show"
+    ).count()
+    return dict(
+        late=recent,
+        days=policy.late_days,
+        group=policy.late_group,
+        equivalent=recent // policy.late_group,
+        confirmed_all_time=confirmed,
+    )
+
+
+def cancellation_cutoff(item, start=None):
+    start = start or item.window.start
     return min(
-        start, max(start - timedelta(minutes=30), item.created + timedelta(minutes=5))
+        start,
+        max(
+            start - timedelta(minutes=30),
+            item.created + timedelta(minutes=item.correction_minutes),
+        ),
     )
 
 
@@ -348,6 +373,7 @@ def checkout(user, data):
         entitlement=credit,
         state="reserved" if slot else "pending",
         deadline=deadline,
+        correction_minutes=policy.correction_minutes if slot else 0,
         original_cutoff=cutoff,
         promised_at=promised,
         transport_minutes=transport,
@@ -663,6 +689,12 @@ def transition(user, pk, data):
                 credit=item.entitlement,
                 selection=[(l, l.quantity) for l in item.lines.all()],
             )
+            if "expected_late" in data:
+                require(
+                    data["expected_late"]
+                    == (now > cancellation_cutoff(item, target.start)),
+                    "مهلت لغو تغییر کرد. دوباره زمان را بررسی کنید",
+                )
             release(item)
             item.window = target
             item.deadline = target.end + timedelta(minutes=policy.grace)

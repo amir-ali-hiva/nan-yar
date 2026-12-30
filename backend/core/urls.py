@@ -25,6 +25,7 @@ urlpatterns = [
     path("quote", views.Quote.as_view()),
     path("purchases", views.Purchases.as_view()),
     path("purchases/<int:pk>/reconcile", seller.Reconcile.as_view()),
+    path("purchases/<int:pk>/move-preview", views.MovePreview.as_view()),
     path("purchases/<int:pk>/actions", views.Action.as_view()),
     path("purchases/<int:pk>/reviews", Evaluate.as_view()),
     path("purchases/<int:pk>/payment/<str:action>", payments.Payments.as_view()),

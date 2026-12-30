@@ -25,7 +25,14 @@ from .payments import receipt_view
 from .reviews import summaries
 from .shifts import available
 from .staff import roster
-from .workflow import bread_key, cancellation_cutoff, checkout, code, transition
+from .workflow import (
+    attendance_summary,
+    bread_key,
+    cancellation_cutoff,
+    checkout,
+    code,
+    transition,
+)
 
 
 class ItemInput(s.Serializer):
@@ -46,6 +53,7 @@ class CheckoutInput(s.Serializer):
 
 
 class ActionInput(s.Serializer):
+    expected_late = s.BooleanField(required=False)
     action = s.ChoiceField(
         choices=[
             "cancel",
@@ -679,11 +687,30 @@ class Dashboard(APIView):
         return Response(result)
 
 
+class MovePreview(APIView):
+    def get(self, request, pk):
+        item = get_object_or_404(
+            Purchase, pk=pk, customer=request.user, state="reserved"
+        )
+        target = get_object_or_404(
+            Window,
+            business=item.business,
+            pk=s.IntegerField(min_value=1).run_validation(
+                request.query_params.get("window")
+            ),
+        )
+        cutoff = cancellation_cutoff(item, target.start)
+        return Response(
+            dict(free_until=cutoff, late=timezone.now() > cutoff, start=target.start)
+        )
+
+
 class Profile(APIView):
     def get(self, request):
         return Response(
             dict(
                 phone=request.user.username,
+                attendance=attendance_summary(request.user, timezone.now()),
                 name=request.user.first_name,
                 entitlements=list(
                     Entitlement.objects.filter(

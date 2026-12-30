@@ -99,6 +99,8 @@ P1.2 exceptional-access checks cover field selection, expiry and departure. Keep
 
 P1.3 now includes an independent-line concurrency check and rollback of multi-bread bookings. Verify real shifts and shares before launch.
 
+P1.3 rescheduling shows the resulting cancellation deadline and checks late-status changes. Thresholds are configurable and enforcement still awaits pilot policy.
+
 ## P2 — Release qualification
 
 | Gate | Required evidence |

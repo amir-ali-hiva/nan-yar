@@ -67,6 +67,13 @@ class BookingPolicy(m.Model):
     )
     access_max = m.PositiveSmallIntegerField(default=60)
     access_default = m.PositiveSmallIntegerField(default=15)
+    correction_minutes = m.PositiveSmallIntegerField(default=5)
+    late_group = m.PositiveSmallIntegerField(
+        default=3, validators=[MinValueValidator(1)]
+    )
+    late_days = m.PositiveSmallIntegerField(
+        default=30, validators=[MinValueValidator(1)]
+    )
     moves = m.PositiveSmallIntegerField(default=2)
 
     def clean(self):
@@ -299,6 +306,7 @@ class Purchase(m.Model):
     version = m.PositiveSmallIntegerField(default=0)
     failures = m.PositiveSmallIntegerField(default=0)
     blocked_until = m.DateTimeField(null=True)
+    correction_minutes = m.PositiveSmallIntegerField(default=5, editable=False)
     changes = m.PositiveSmallIntegerField(default=0)
     entitlement = m.ForeignKey(
         "Entitlement", m.PROTECT, null=True, related_name="bookings"

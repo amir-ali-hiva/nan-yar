@@ -398,6 +398,70 @@ class WorkflowTests(APITestCase):
         self.member.save()
         self.assertEqual(self.change(order, "accept").status_code, 403)
 
+    def test_move_cutoff_snapshot_and_rollback(self):
+        from .models import BookingPolicy
+
+        policy = BookingPolicy.objects.create(correction_minutes=7)
+        self.shop.kind = "subsidized"
+        self.shop.save()
+
+        def window(minutes):
+            start = self.now + timedelta(minutes=minutes)
+            return Window.objects.create(
+                business=self.shop,
+                start=start,
+                end=start + timedelta(minutes=30),
+                capacity=3,
+            )
+
+        source, target = window(90), window(20)
+        self.data.update(window=source.pk)
+        row = self.post().data
+        order = Purchase.objects.get()
+        policy.correction_minutes = 25
+        policy.save()
+        created = self.now - timedelta(minutes=8)
+        Purchase.objects.update(created=created)
+        path = f"/api/v1/purchases/{order.pk}/move-preview?window={target.pk}"
+        preview = self.client.get(path).data
+        self.assertTrue(preview["late"])
+        self.assertEqual(preview["free_until"], created + timedelta(minutes=7))
+        self.assertEqual(
+            self.change(row, "move", window=target.pk, expected_late=False).status_code,
+            409,
+        )
+        target.refresh_from_db()
+        self.assertEqual(target.used, 0)
+        changed = self.change(row, "move", window=target.pk, expected_late=True).data
+        self.assertEqual(changed["free_until"], preview["free_until"])
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.client.get(path).status_code, 404)
+
+    def test_late_group_boundary(self):
+        from .models import BookingPolicy, Event
+        from .workflow import attendance_summary
+
+        self.shop.kind = "subsidized"
+        self.shop.save()
+        slot = Window.objects.create(
+            business=self.shop,
+            start=self.now + timedelta(hours=1),
+            end=self.now + timedelta(hours=2),
+            capacity=3,
+        )
+        self.data.update(window=slot.pk)
+        self.post()
+        order = Purchase.objects.get()
+        for days in [1, 2, 3, 30]:
+            event = Event.objects.create(purchase=order, action="late_cancel")
+            Event.objects.filter(pk=event.pk).update(at=self.now - timedelta(days=days))
+        stats = attendance_summary(self.customer, self.now)
+        self.assertEqual(
+            (stats["late"], stats["equivalent"], stats["confirmed_all_time"]), (3, 1, 0)
+        )
+        BookingPolicy.objects.create(late_group=4)
+        self.assertEqual(attendance_summary(self.customer, self.now)["equivalent"], 0)
+
     def test_move_and_checkin(self):
         self.shop.kind = "subsidized"
         self.shop.save()
