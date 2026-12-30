@@ -43,10 +43,12 @@ class Fixture extends Api {
 
 class Devices extends Fixture {
   bool revoked = false;
+  bool offline = false;
   @override
   Future<dynamic> call(String path, [Json? body, String? method]) async {
     if (path == 'catalog') return super.call(path);
     if (path == 'auth/access') {
+      if (offline) throw const ApiFailure(503, 'offline');
       if (revoked) {
         token = null;
         throw const ApiFailure(401, 'expired');
@@ -81,6 +83,25 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(find.textContaining('Unit'), findsNothing);
+  });
+  testWidgets('failed access check hides profile until a full refresh',
+      (tester) async {
+    final api = Devices()..token = 'test';
+    await tester.pumpWidget(NanYar(client: api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('حساب کاربری'));
+    await tester.pumpAndSettle();
+    expect(find.text('Test account'), findsOneWidget);
+    api.offline = true;
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pumpAndSettle();
+    expect(find.text('Test account'), findsNothing);
+    expect(find.byTooltip('اعلان‌ها'), findsNothing);
+    api.offline = false;
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(find.text('Test account'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
   testWidgets('remote logout clears account and closes a sensitive dialog',
       (tester) async {

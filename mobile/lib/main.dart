@@ -55,6 +55,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Timer? heartbeat;
   String? revision;
   bool checking = false;
+  bool accessPending = false;
 
   Future<void> checkAccess() async {
     if (checking || hidden || api.token == null || revision == null) return;
@@ -75,9 +76,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         hidden ||
         previous != revision ||
         (api.token != null && api.token != token) ||
-        current == previous) return;
+        (current == previous && (!accessPending || busy))) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
     setState(() {
+      accessPending = api.token != null;
       clearDetails();
       shops = [];
       if (api.token == null) {
@@ -115,6 +117,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       Navigator.of(context).popUntil((route) => route.isFirst);
       setState(() {
         hidden = true;
+        accessPending = api.token != null;
         shops = [];
         clearDetails();
       });
@@ -216,6 +219,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               uncertain = null;
             }
             revision = null;
+            accessPending = false;
             staff = null;
             profile = null;
             history = [];
@@ -251,6 +255,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       businesses = (await api.call('seller') as List).cast<Json>();
       staff = await api.call('staff');
       staff!['transfers'] = await api.call('ownership');
+      if (!hidden && !reload) accessPending = false;
     }
   }
 
@@ -1433,7 +1438,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             Text('نان‌یار', style: TextStyle(fontWeight: FontWeight.bold))
           ]),
           actions: [
-            if (profile != null)
+            if (!accessPending && profile != null)
               IconButton(
                   tooltip: 'اعلان‌ها',
                   icon: const Icon(Icons.notifications_none),
@@ -1442,7 +1447,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       : () => run(() async {
                             final notes =
                                 await api.call("notifications") as List;
-                            if (!context.mounted) return;
+                            if (!context.mounted ||
+                                hidden ||
+                                reload ||
+                                accessPending) return;
                             final seen = await showDialog<int>(
                                 context: context,
                                 builder: (c) => SimpleDialog(
@@ -1491,7 +1499,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                   trailing: TextButton(
                                       onPressed: refresh,
                                       child: const Text("تلاش دوباره"))),
-                            if (uncertain != null && profile != null)
+                            if (!accessPending &&
+                                uncertain != null &&
+                                profile != null)
                               ListTile(
                                   title: Text(
                                       'وضعیت ثبت ${money(uncertain!["total"])} مشخص نیست'),
@@ -1502,7 +1512,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                           ? null
                                           : () => sendCheckout(uncertain!),
                                       child: const Text('ادامه'))),
-                            ...body()
+                            if (accessPending)
+                              const Text(
+                                  'برای نمایش اطلاعات حساب، اتصال را بررسی کنید.')
+                            else
+                              ...body()
                           ]))))),
       bottomNavigationBar: NavigationBar(
           selectedIndex: tab,

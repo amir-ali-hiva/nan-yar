@@ -10,6 +10,10 @@ Through migration 0033 the controlled-test implementation includes support grant
 
 The synthetic 0021 to 0033 upgrade passed on SQLite and PostgreSQL 17. It preserves cart quantity, remaining stock, production slot usage, receipt, adjustment and order state and suppresses replay of historical notices. Full run with Dart HTTP smoke passed 87 on PostgreSQL and 83 on SQLite with four PostgreSQL-only concurrency tests skipped. No migration drift detected. CI now compares core data before and after restoring a local fixture with a cart. YAML parsed locally. Hosted execution, pg_dump/pg_restore and application rollback are unverified. Debug and release APK retries both stopped at missing Android SDK.
 
+## Failed access refresh
+
+H02 follow-up. The client hides account content and notification controls during revalidation after a failed heartbeat or background transition. A widget test simulates network failure and recovery with the same revision. Dart analysis clean and Flutter passed 11 tests. Device-level screen capture and lifecycle testing remain open.
+
 ## Session revocation
 
 P1.2 partial. Logout-all and access revision checks cover mobile bearer sessions. SQLite session regression passed with concurrent devices and an unrelated account. Dart analysis clean and seven Flutter checks passed including remote logout during an open dialog. Foreground detection is periodic and needs physical device and load checks.
