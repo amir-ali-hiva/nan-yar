@@ -816,3 +816,45 @@ class WorkflowTests(APITestCase):
         self.data["address"] = address["id"]
         self.assertEqual(self.post().status_code, 409)
         self.assertEqual(Batch.objects.get().available, 5)
+
+    def test_extension_same_phone_fresh_verification_and_separate_collection(self):
+        from django.test import Client
+        from urllib.parse import urlsplit
+        from .models import CourierGrant
+
+        order = self.post().data
+        self.client.force_authenticate(self.owner)
+        Purchase.objects.update(state="ready", area="A", destination="Door17")
+        row = self.change(order, "dispatch").data
+        url = f"/api/v1/purchases/{row['id']}/courier"
+
+        def issue(**data):
+            return self.client.post(url, data, format="json")
+
+        old = urlsplit(issue(phone="09000000066", minutes=30).data["url"]).path
+        browser = Client()
+
+        def verify(path):
+            otp = browser.post(path, {"action": "send"}).context["local_code"]
+            browser.post(path, {"action": "verify", "otp": otp})
+
+        verify(old)
+        new = urlsplit(
+            issue(extend=True, reason="traffic", phone="09000000067").data["url"]
+        ).path
+        self.assertEqual(CourierGrant.objects.get(revoked=False).phone, "09000000066")
+        self.assertEqual(browser.get(old).status_code, 404)
+        self.assertNotContains(browser.get(new), "Door17")
+        verify(new)
+        self.assertEqual(issue(extend=True, reason="delay").status_code, 202)
+        self.client.force_authenticate(self.customer)
+        code = self.client.get("/api/v1/purchases").data[0]["code"]
+        done = browser.post(new, {"action": "deliver", "code": code})
+        self.assertNotContains(done, "Door17")
+        self.assertContains(done, "collection/record")
+        path = "/courier/collection/record/"
+        data = {"method": "cash", "amount": 27}
+        self.assertEqual(Client().post(path, data).status_code, 404)
+        self.assertNotContains(browser.post(path, data), "Door17")
+        self.assertEqual(Purchase.objects.get().receipt.amount, 27)
+        self.assertEqual(browser.post(path, data).status_code, 404)

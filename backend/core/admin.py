@@ -18,6 +18,7 @@ from .models import (
     ContentReport,
     Correction,
     CourierActivity,
+    CourierExtension,
     Dispute,
     Entitlement,
     Event,
@@ -434,3 +435,22 @@ class ReportAdmin(DisputeAdmin):
     )
     list_display = ("review", "reply", "priority", "opened", "resolved")
     ordering = ("-priority", "opened")
+
+
+@admin.register(CourierExtension, site=site)
+class ExtensionAdmin(History):
+    list_display = ("previous", "requester", "reason", "approved_by", "replacement")
+    actions = ["authorize"]
+
+    @admin.action(permissions=["change"], description="تأیید تمدید استثنایی پیک")
+    def authorize(self, request, queryset):
+        for extension in queryset.filter(
+            replacement=None, approved_by=None, previous__revoked=False
+        ):
+            if CourierExtension.objects.filter(
+                pk=extension.pk, approved_by=None, replacement=None
+            ).update(approved_by=request.user):
+                self.log_change(request, extension, "Extension approved")
+
+    def has_change_permission(self, request, obj=None):
+        return obj is None and request.user.has_perm("core.change_courierextension")

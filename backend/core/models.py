@@ -53,6 +53,12 @@ class BookingPolicy(m.Model):
     reply_days = m.PositiveSmallIntegerField(default=14)
     reply_edit_days = m.PositiveSmallIntegerField(default=3)
     reply_edit_limit = m.PositiveSmallIntegerField(default=2)
+    courier_after_eta = m.PositiveSmallIntegerField(default=60)
+    courier_cap = m.PositiveSmallIntegerField(default=180)
+    extension_count = m.PositiveSmallIntegerField(default=1)
+    extension_minutes = m.PositiveSmallIntegerField(
+        default=30, validators=[MinValueValidator(1)]
+    )
     moves = m.PositiveSmallIntegerField(default=2)
 
     def clean(self):
@@ -644,3 +650,16 @@ class Work(m.Model):
             m.CheckConstraint(condition=Q(end__gt=F("start")), name="work_duration")
         ]
         indexes = [m.Index(fields=["resource", "start", "end"])]
+
+
+class CourierExtension(m.Model):
+    previous = m.OneToOneField(
+        CourierGrant, m.PROTECT, related_name="extension_request"
+    )
+    requester = m.ForeignKey(User, m.PROTECT)
+    reason = m.CharField(max_length=500)
+    created = m.DateTimeField(auto_now_add=True)
+    approved_by = m.ForeignKey(User, m.PROTECT, null=True, related_name="+")
+    replacement = m.OneToOneField(
+        CourierGrant, m.PROTECT, null=True, related_name="extension_source"
+    )

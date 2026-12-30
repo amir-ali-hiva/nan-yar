@@ -60,7 +60,7 @@ Depends on 1.1 and seller permissions in 1.2. Covers H06 H07 H08 M03 M04 and D1�
 
 ### 1.4 Marketplace, discovery and delivery
 
-A marketplace quote, dated production slots and shared-resource scheduling now have initial regression tests. Delay recovery and substitution remain open.
+A marketplace quote, dated production slots and shared-resource scheduling now have initial regression tests. Verified courier extensions and isolated post-handover collection have API tests. Delay recovery and substitution remain open.
 
 Depends on 1.1–1.2. Can proceed alongside 1.3. Covers H04 H05 H10 M02–M05 and D77–118.
 

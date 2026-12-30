@@ -31,7 +31,7 @@ Use JSON under /api/v1 without trailing slashes. All routes except catalog and a
 | GET purchases/{id} | Customer or active approved business member, with role-specific masking. |
 | POST purchases | Submit a UUID request_id, business ID, total and items. Each item contains product and quantity. For made_to_order include production_slot and the quoted expected_start from free_until. Include window ID only for a subsidized reservation. Repeat the same request ID and payload to recover an existing result. |
 | POST purchases/{id}/actions | Supply current version and action. Use start_work or end_work with work ID for scheduled jobs. Include window for move or code for checkin and deliver. |
-| POST purchases/{id}/courier | After dispatch an owner or manager supplies phone and estimated route minutes since dispatch. Share the returned private URL with that courier. A new URL revokes the old one. |
+| POST purchases/{id}/courier | After dispatch an owner or manager supplies phone and estimated route minutes since dispatch. For new orders the scheduled handover anchors expiry. For legacy orders supply minutes. Send extend=true and a reason to rotate the link for the same phone with fresh verification. Additional extension requests return 202 pending support approval. Share the returned private URL with that courier. A new URL revokes the old one. |
 | POST purchases/{id}/payment/collect | Seller reports amount and method (cash, pos or transfer). |
 | POST purchases/{id}/payment/confirm | Customer confirms the existing receipt. |
 | POST purchases/{id}/payment/dispute | Customer submits reason (amount, duplicate or other) and explanation. |

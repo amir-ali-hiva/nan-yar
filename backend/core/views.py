@@ -442,8 +442,9 @@ class Cart(APIView):
 
 class Quote(APIView):
     def post(self, request):
-        from django.db import transaction
         from uuid import uuid4
+
+        from django.db import transaction
 
         if not isinstance(request.data, dict):
             raise s.ValidationError("درخواست نامعتبر است")

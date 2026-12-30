@@ -14,7 +14,9 @@ from rest_framework.views import APIView
 
 from .identity import code_digest, mobile, send_sms, token_digest
 from .models import (
+    BookingPolicy,
     CourierActivity,
+    CourierExtension,
     CourierGrant,
     Event,
     Membership,
@@ -38,35 +40,73 @@ class Issue(APIView):
         order = get_object_or_404(
             Purchase.objects.select_for_update(), pk=pk, state="dispatched"
         )
-        get_object_or_404(
+        member = get_object_or_404(
             Membership.objects.select_for_update(),
             business=order.business,
             user=request.user,
-            role__in=["owner", "manager"],
             active=True,
             business__approved=True,
         )
         require(
             order.customer_id != request.user.pk, "امکان مدیریت سفارش شخصی وجود ندارد"
         )
-        phone = mobile(request.data)
-        minutes = s.IntegerField(min_value=1, max_value=180).run_validation(
-            request.data.get("minutes")
-        )
-        start = order.events.get(action="dispatched").at
-        expires = min(
-            start + timedelta(hours=3), start + timedelta(minutes=minutes + 60)
-        )
+        policy = BookingPolicy.current()
+        extension = None
+        if request.data.get("extend") is True:
+            require(
+                member.role in ("owner", "manager") or member.pk == order.operator_id,
+                "دسترسی ندارید",
+            )
+            previous = get_object_or_404(
+                CourierGrant.objects.select_for_update(), purchase=order, revoked=False
+            )
+            phone = previous.phone
+            count = CourierExtension.objects.filter(
+                previous__purchase=order, replacement__isnull=False
+            ).count()
+            reason = s.CharField(max_length=500).run_validation(
+                request.data.get("reason")
+            )
+            extension, _ = CourierExtension.objects.get_or_create(
+                previous=previous,
+                defaults={"requester": request.user, "reason": reason},
+            )
+            if count >= policy.extension_count and not extension.approved_by_id:
+                return Response({"pending": True}, 202)
+            expires = max(previous.expires, timezone.now()) + timedelta(
+                minutes=policy.extension_minutes
+            )
+        else:
+            require(member.role in ("owner", "manager"), "دسترسی ندارید")
+            phone = mobile(request.data)
+            start = order.events.get(action="dispatched").at
+            scheduled = order.promised_at
+            if not scheduled:
+                minutes = s.IntegerField(min_value=1, max_value=180).run_validation(
+                    request.data.get("minutes")
+                )
+                scheduled = start + timedelta(minutes=minutes)
+            expires = min(
+                start + timedelta(minutes=policy.courier_cap),
+                scheduled + timedelta(minutes=policy.courier_after_eta),
+            )
         require(expires > timezone.now(), "مهلت دسترسی به پایان رسیده است")
         CourierGrant.objects.filter(purchase=order).update(revoked=True)
         secret = secrets.token_urlsafe(32)
-        CourierGrant.objects.create(
+        grant = CourierGrant.objects.create(
             purchase=order,
             issuer=request.user,
             digest=token_digest(secret),
             phone=phone,
             expires=expires,
         )
+        if extension:
+            extension.replacement = grant
+            extension.save(update_fields=["replacement"])
+            event = Event.objects.create(
+                purchase=order, actor=request.user, action="courier_extended"
+            )
+            Notice.objects.create(user=order.customer, event=event)
         return Response(
             {
                 "url": request.build_absolute_uri("/courier/" + secret + "/"),
@@ -141,7 +181,9 @@ def page(request, secret):
                 return HttpResponse(status=400)
             unconfirmed(order, reason, courier=grant)
             request.session.pop("verified_grant", None)
-            return render(request, "core/courier.html", {"reported": True})
+            return closed(request, order, grant, reported=True)
+        if method == "collect":
+            return collect(request, order, grant)
         if method == "deliver":
             payment = request.POST.get("method", "")
             if payment and payment not in dict(Receipt.METHODS):
@@ -166,6 +208,50 @@ def page(request, secret):
                 grant.save()
                 CourierActivity.objects.create(grant=grant, action="completed")
                 request.session.pop("verified_grant", None)
-                return render(request, "core/courier.html", {"done": True})
+                return closed(request, order, grant, done=True)
             context["error"] = "کد تحویل معتبر نیست یا موقتاً مسدود شده است"
     return render(request, "core/courier.html", context)
+
+
+def closed(request, order, grant, **context):
+    if not hasattr(order, "receipt"):
+        request.session["collection_grant"] = grant.pk
+        context["collect_only"] = True
+        context["total"] = order.total
+    return render(request, "core/courier.html", context)
+
+
+def collect(request, order, grant):
+    from .payments import Collection
+
+    form = Collection(data=request.POST)
+    if not form.is_valid() or hasattr(order, "receipt"):
+        return HttpResponse(status=400)
+    Receipt.objects.create(purchase=order, courier=grant, **form.validated_data)
+    event = Event.objects.create(purchase=order, action="collect")
+    Notice.objects.create(event=event, user=order.customer)
+    CourierActivity.objects.create(grant=grant, action="collect")
+    return redirect(request.path)
+
+
+@never_cache
+@require_http_methods(["POST"])
+@transaction.atomic
+def collection(request):
+    grant = get_object_or_404(
+        CourierGrant,
+        pk=request.session.get("collection_grant"),
+        revoked=True,
+        expires__gt=timezone.now(),
+    )
+    order = get_object_or_404(
+        Purchase.objects.select_for_update(),
+        pk=grant.purchase_id,
+        state__in=["completed", "unconfirmed", "disputed_delivery"],
+        business__approved=True,
+    )
+    response = collect(request, order, grant)
+    if response.status_code != 302:
+        return response
+    request.session.pop("collection_grant", None)
+    return render(request, "core/courier.html", {"done": True})

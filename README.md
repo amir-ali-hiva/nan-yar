@@ -87,4 +87,4 @@ Run `./scripts/build-release.ps1 -ApiUrl $ApprovedHttpsEndpoint` on Windows with
 
 ## Release gaps
 
-Outstanding work includes photo uploads, mapped discovery and radius-based fees, ownership changes, independent reservation pools, delay replanning and alternative resources, amendments, late cancellations, courier extensions, courier correction requests, financial evidence and refund escalation, moderation appeals and escalation, management-period ratings, penalties, delivery reminders, production integrations, broader admin controls, final branding, device testing and deployment rehearsals. Do not launch the pilot from this build.
+Outstanding work includes photo uploads, mapped discovery and radius-based fees, ownership changes, independent reservation pools, delay replanning and alternative resources, amendments, courier correction requests, financial evidence and refund escalation, moderation appeals and escalation, management-period ratings, penalties, delivery reminders, production integrations, broader admin controls, final branding, device testing and deployment rehearsals. Do not launch the pilot from this build.

@@ -620,18 +620,28 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> courier(Json row) async {
-    final data = await collect(context, 'لینک خصوصی پیک', {
-      'phone': 'شماره موبایل پیک',
-      'minutes': 'مدت مسیر از زمان ارسال (دقیقه)'
-    }, numeric: {
-      'minutes'
-    }, initial: {
-      'minutes': 30
-    });
+  Future<void> courier(Json row, {bool extend = false}) async {
+    final data = extend
+        ? await collect(
+            context, 'تمدید دسترسی همان پیک', {'reason': 'علت تأخیر'})
+        : await collect(context, 'لینک خصوصی پیک', {
+            'phone': 'شماره موبایل پیک',
+            'minutes': 'مدت مسیر از زمان ارسال (دقیقه)'
+          }, numeric: {
+            'minutes'
+          }, initial: {
+            'minutes': 30
+          });
     if (data == null) return;
     await run(() async {
-      final info = await api.call('purchases/${row["id"]}/courier', data);
+      final info = await api.call('purchases/${row["id"]}/courier',
+          {...data, if (extend) 'extend': true});
+      if (mounted && info['pending'] == true) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'درخواست برای پشتیبانی ارسال شد. پس از تأیید دوباره تمدید کنید.')));
+        return;
+      }
       if (!mounted) return;
       await showDialog<void>(
           context: context,
@@ -753,6 +763,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 TextButton(
                     onPressed: busy ? null : () => courier(row),
                     child: const Text('صدور یا جایگزینی لینک پیک')),
+              if (seller && state == 'dispatched' && row['contact'] != null)
+                TextButton(
+                    onPressed: busy ? null : () => courier(row, extend: true),
+                    child: const Text('تمدید دسترسی پیک')),
               if (!seller) ...[
                 for (final c in row['complaints'] ?? [])
                   Text(

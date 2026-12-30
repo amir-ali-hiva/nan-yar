@@ -23,6 +23,7 @@ String when(String stamp) {
 }
 
 const labels = {
+  'courier_extended': 'تمدید دسترسی پیک',
   'start_work': 'آغاز پخت',
   'end_work': 'اتمام پخت',
   'badge_purchase': 'خرید تأییدشده',

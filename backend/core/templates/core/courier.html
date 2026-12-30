@@ -4,7 +4,14 @@
 <title>تحویل نان‌یار</title>
 <style>body{background:#fff8ea;color:#492609;font:17px/1.9 Tahoma,sans-serif;margin:8vw auto;padding:16px;max-width:440px}main{background:white;border-radius:20px;padding:24px}input,select,button{box-sizing:border-box;font:inherit;width:100%;margin:8px 0;padding:10px;border-radius:12px;border:1px solid #e6c399}button{background:#733a11;color:white}strong{color:#973210}</style>
 <main><h1>نان‌یار • تحویل</h1>
-{% if reported %}گزارش ثبت شد و در انتظار تأیید مشتری است.{% elif done %}تحویل ثبت شد. این صفحه را ببندید.
+{% if collect_only %}
+<p>{% if reported %}گزارش تحویل ثبت شد.{% else %}تحویل ثبت شد.{% endif %}</p>
+<p>مبلغ سفارش {{ total }} تومان</p>
+<form method="post" action="/courier/collection/record/">{% csrf_token %}
+<label>مبلغ دریافت‌شده<input name="amount" type="number" min="1" required></label>
+<select name="method"><option value="cash">نقدی</option><option value="pos">کارت‌خوان</option><option value="transfer">کارت‌به‌کارت</option></select>
+<button>ثبت دریافت وجه</button></form>
+{% elif reported %}گزارش ثبت شد و در انتظار تأیید مشتری است.{% elif done %}تحویل ثبت شد. این صفحه را ببندید.
 {% else %}
 <strong>{{ error }}</strong>
 {% if order %}
@@ -19,6 +26,11 @@
 {% endif %}
 <label>کد تحویل مشتری<input name="code" maxlength="6" inputmode="numeric" required></label>
 <button name="action" value="deliver">ثبت تحویل</button></form>
+{% if not paid %}<details><summary>ثبت جداگانه دریافت وجه</summary>
+<form method="post">{% csrf_token %}
+<label>مبلغ دریافت‌شده<input type="number" name="amount" min="1" required></label>
+<select name="method"><option value="cash">نقدی</option><option value="pos">کارت‌خوان</option><option value="transfer">کارت‌به‌کارت</option></select>
+<button name="action" value="collect">ثبت دریافت وجه</button></form></details>{% endif %}
 <details><summary>کد تحویل در دسترس نیست</summary>
 <form method="post">{% csrf_token %}
 <label>علت تحویل بدون کد<input name="reason" required maxlength="500"></label>
