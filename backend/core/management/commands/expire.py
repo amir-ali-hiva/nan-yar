@@ -88,5 +88,8 @@ class Command(BaseCommand):
                     purchase=item, resolved=None, escalated=None
                 ).update(escalated=now):
                     Event.objects.create(purchase=item, action="handover_escalated")
+        from core.notifications import enqueue, reminders_due
+        reminders_due(now)
+        enqueue(now)
         Challenge.objects.filter(sent__lte=now - timedelta(minutes=2)).delete()
         Session.objects.filter(expires__lte=now).delete()

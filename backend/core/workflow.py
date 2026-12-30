@@ -77,6 +77,8 @@ def record(item, user, action):
             item.business.members.filter(active=True).values_list("user_id", flat=True)
         )
     )
+    if action in ("reserved", "moved"):
+        recipients.append(item.customer_id)
     if user is None:
         recipients.extend(
             item.business.members.filter(active=True).values_list("user_id", flat=True)

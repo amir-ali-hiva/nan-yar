@@ -101,6 +101,8 @@ P1.3 now includes an independent-line concurrency check and rollback of multi-br
 
 P1.3 rescheduling shows the resulting cancellation deadline and checks late-status changes. Thresholds are configurable and enforcement still awaits pilot policy.
 
+P1.1 has local outbox and reminder verification through 0025. Live push provider selection, receipts, callback deduplication and outage tests remain open.
+
 ## P2 — Release qualification
 
 | Gate | Required evidence |

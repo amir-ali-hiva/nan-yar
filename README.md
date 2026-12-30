@@ -17,7 +17,7 @@ $env:NANYAR_ENV = "local"
 
 V1 targets controlled testing and demonstration with synthetic accounts. Review [progress](docs/IMPLEMENTATION_PROGRESS.md) before testing. Real SMS is outside V1. No SMS credentials are needed. OTPs are random, time-limited and single-use. A simulated code does not prove phone ownership. Do not proxy or tunnel the local server to the Internet.
 
-Local mode enables SQLite and displays the generated SMS code in the login dialog. Keep the server on loopback. Never use local mode for real customer accounts. In a separate terminal with the same environment, run `python backend/manage.py expire` every minute using the virtual environment interpreter to expire unpaid pending requests and flag missed windows. Re-run the demo seed when slots or fresh batches run out of time.
+Local mode enables SQLite and displays the generated SMS code in the login dialog. Keep the server on loopback. Never use local mode for real customer accounts. In a separate terminal with the same environment, run `python backend/manage.py expire` every minute using the virtual environment interpreter to expire unpaid pending requests and flag missed windows. For local notification testing run `python backend/manage.py simulate_notifications` after the expiry sweep. Inspect Delivery in the MFA console. The command records simulated push and critical SMS attempts without marking notices viewed. No network service is contacted. Re-run the demo seed when slots or fresh batches run out of time.
 
 In another terminal, with an Android emulator or device configured and Flutter available on PATH, run the following.
 

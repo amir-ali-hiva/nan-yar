@@ -71,6 +71,8 @@ class BookingPolicy(m.Model):
     late_group = m.PositiveSmallIntegerField(
         default=3, validators=[MinValueValidator(1)]
     )
+    reservation_reminder = m.PositiveSmallIntegerField(default=30)
+    work_reminder = m.PositiveSmallIntegerField(default=5)
     late_days = m.PositiveSmallIntegerField(
         default=30, validators=[MinValueValidator(1)]
     )
@@ -307,6 +309,7 @@ class Purchase(m.Model):
     failures = m.PositiveSmallIntegerField(default=0)
     blocked_until = m.DateTimeField(null=True)
     correction_minutes = m.PositiveSmallIntegerField(default=5, editable=False)
+    reminder_window = m.PositiveBigIntegerField(null=True, editable=False)
     changes = m.PositiveSmallIntegerField(default=0)
     entitlement = m.ForeignKey(
         "Entitlement", m.PROTECT, null=True, related_name="bookings"
@@ -376,6 +379,7 @@ class Event(m.Model):
 
 
 class Notice(m.Model):
+    queued = m.BooleanField(default=False, db_index=True)
     user = m.ForeignKey(User, m.CASCADE)
     event = m.ForeignKey(Event, m.PROTECT)
     read = m.BooleanField(default=False)
@@ -679,6 +683,8 @@ class Work(m.Model):
     quantity = m.PositiveIntegerField()
     start = m.DateTimeField()
     end = m.DateTimeField()
+    reminded = m.BooleanField(default=False)
+    flagged = m.BooleanField(default=False)
     actual_start = m.DateTimeField(null=True)
     actual_end = m.DateTimeField(null=True)
     fresh_minutes = m.PositiveSmallIntegerField()
@@ -792,4 +798,20 @@ class CapacityPool(m.Model):
                 ),
                 name="pool_limit",
             ),
+        ]
+
+
+class Delivery(m.Model):
+    notice = m.ForeignKey(Notice, m.PROTECT)
+    channel = m.CharField(max_length=8)
+    status = m.CharField(max_length=12, default="pending")
+    attempts = m.PositiveIntegerField(default=0)
+    due = m.DateTimeField(db_index=True)
+    finished = m.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(
+                fields=["notice", "channel"], name="one_delivery_per_channel"
+            )
         ]

@@ -170,6 +170,8 @@ class Operations(APITestCase):
                 access_default=15,
                 access_max=60,
                 correction_minutes=5,
+                reservation_reminder=30,
+                work_reminder=5,
                 late_group=3,
                 late_days=30,
                 amendment_minutes=15,

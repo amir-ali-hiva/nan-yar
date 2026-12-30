@@ -23,6 +23,7 @@ from .models import (
     Correction,
     CourierActivity,
     CourierExtension,
+    Delivery,
     Dispute,
     Entitlement,
     Event,
@@ -609,3 +610,17 @@ class GrantAdmin(admin.ModelAdmin):
 @admin.register(AccessView, site=site)
 class GrantViews(History):
     list_display = ("grant_id", "actor", "fields", "at")
+
+
+@admin.register(Delivery, site=site)
+class DeliveryAdmin(History):
+    list_display = (
+        "id",
+        "notice_id",
+        "channel",
+        "status",
+        "attempts",
+        "due",
+        "finished",
+    )
+    list_filter = ("status", "channel")

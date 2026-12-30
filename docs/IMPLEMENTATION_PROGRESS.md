@@ -2,6 +2,10 @@
 
 Baseline [audit](AUDIT.md) and [roadmap](RELEASE_ROADMAP.md). Implementation approved with local-only SMS simulation. Public deployment remains on hold.
 
+## Current milestone — P1 shared services and business workflows
+
+Through migration 0025 the controlled-test implementation includes support grants, session revocation, independent lines, reservation cutoffs and local notification processing. Gate A and Gate B are still open. Android tools, staging push, pilot parameters, historical retention and refund authority remain unresolved. Historical notes below describe their respective commits.
+
 ## Session revocation
 
 P1.2 partial. Logout-all and access revision checks cover mobile bearer sessions. SQLite session regression passed with concurrent devices and an unrelated account. Dart analysis clean and seven Flutter checks passed including remote logout during an open dialog. Foreground detection is periodic and needs physical device and load checks.
@@ -18,7 +22,11 @@ D28–29 migration 0023 records product groups, limits and usage per window. Flu
 
 Migration 0024 snapshots D25 correction minutes at booking. D26 preview and stale late-status rejection preserve the original booking clock. D17 counts complete groups in a configurable rolling window separately from confirmed no-shows. PostgreSQL 62 passed, SQLite 59 passed with 3 lock skips, Flutter 9 passed and Dart analysis clean. No penalty tiers have been assumed or enabled.
 
-## Current milestone — P1.2 and delivery coverage
+## P1.1 notification queue and reminders
+
+Migration 0025 adds reminder markers, durable notice routing, unique delivery rows, retry scheduling and a local-only simulator. Pre-upgrade notices are excluded from replay. Verified duplicate sweeps, outage retry, revocation and no simulated view evidence. PostgreSQL 66 passed, SQLite 63 passed with three locking skips, Flutter 9 passed and Dart analysis clean. No live push provider or delivery receipt was tested.
+
+## Earlier P1.2 delivery coverage
 
 The controlled-test increment for D105–110 is complete through migration 0021. The wider P1.2 gate remains open. Work resumed from f1c4909 with migration 0020 already committed and an otherwise clean tree.
 
