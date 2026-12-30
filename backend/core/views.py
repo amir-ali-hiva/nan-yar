@@ -256,6 +256,42 @@ class Cart(APIView):
             list(rows.values("product_id", "quantity", "product__business_id"))
         )
 
+    def post(self, request):
+        from django.contrib.auth.models import User
+        from django.db import transaction
+        from .models import CartLine
+
+        data = ItemInput(
+            data=request.data.get("items") if isinstance(request.data, dict) else None,
+            many=True,
+            max_length=500,
+        )
+        data.is_valid(raise_exception=True)
+        skipped = []
+        with transaction.atomic():
+            User.objects.select_for_update().get(pk=request.user.pk)
+            for row in data.validated_data:
+                pk = row["product"]
+                eligible = Product.objects.filter(
+                    pk=pk, active=True, business__approved=True, business__paused=False
+                ).exclude(business__kind="subsidized")
+                if (
+                    not eligible.exists()
+                    or Membership.objects.filter(
+                        user=request.user, active=True, business__products__pk=pk
+                    ).exists()
+                ):
+                    skipped.append(pk)
+                    continue
+                _, created = CartLine.objects.get_or_create(
+                    customer=request.user,
+                    product_id=pk,
+                    defaults={"quantity": row["quantity"]},
+                )
+                if not created:
+                    skipped.append(pk)
+        return Response({"preserved": skipped})
+
     def put(self, request):
         from django.contrib.auth.models import User
         from django.db import transaction
@@ -336,7 +372,13 @@ class Dashboard(APIView):
                     paused=m.business.paused,
                     products=list(
                         m.business.products.values(
-                            "id", "name", "price", "active", "ingredients", "units"
+                            "id",
+                            "name",
+                            "price",
+                            "active",
+                            "ingredients",
+                            "units",
+                            "description",
                         )
                     ),
                     name=m.business.name,

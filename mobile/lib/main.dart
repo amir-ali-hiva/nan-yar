@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:uuid/uuid.dart';
+import 'checkout.dart';
 import 'api.dart';
 import 'ui.dart';
 import 'seller.dart';
@@ -46,12 +46,45 @@ class Home extends StatefulWidget {
   State<Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<Home> {
+class _HomeState extends State<Home> with WidgetsBindingObserver {
+  bool hidden = false;
+  bool reload = false;
+  void clearDetails() {
+    addresses = [];
+    businesses = [];
+    history = [];
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted || widget.client != null) return;
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      setState(() {
+        hidden = true;
+        clearDetails();
+      });
+    } else if (state == AppLifecycleState.resumed && hidden) {
+      setState(() => hidden = false);
+      if (busy) {
+        reload = true;
+      } else {
+        refresh();
+      }
+    }
+  }
+
   late final Api api = widget.client ?? Api();
   static const storage = FlutterSecureStorage();
   static const sessionKey = 'session-${Api.root}';
   final counts = <int, int>{}, slots = <int, int>{};
-  final keys = <int, String>{};
+  late final checkout = CheckoutJournal(
+    read: (key) => storage.read(key: key),
+    write: (key, value) => storage.write(key: key, value: value),
+    remove: (key) => storage.delete(key: key),
+  );
+  Json? uncertain;
+  String get journalKey => 'checkout-${Api.root}-${profile!["phone"]}';
   List<Json> addresses = [];
   List<Json> shops = [], history = [], businesses = [];
   Json? profile;
@@ -63,6 +96,7 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     run(() async {
       if (widget.client == null)
         api.token = await storage.read(key: sessionKey);
@@ -72,6 +106,7 @@ class _HomeState extends State<Home> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     api.dispose();
     super.dispose();
   }
@@ -92,11 +127,12 @@ class _HomeState extends State<Home> {
       if (mounted)
         setState(() {
           busy = false;
+          if (hidden || reload) clearDetails();
           if (api.token == null) {
             if (profile != null) {
               counts.clear();
               slots.clear();
-              keys.clear();
+              uncertain = null;
             }
             profile = null;
             history = [];
@@ -104,13 +140,19 @@ class _HomeState extends State<Home> {
             addresses = [];
           }
         });
+      if (mounted && reload && !hidden) {
+        reload = false;
+        await refresh();
+      }
     }
   }
 
   Future<void> load() async {
+    clearDetails();
     shops = (await api.call('catalog') as List).cast<Json>();
     if (api.token != null) {
       profile = await api.call('profile');
+      if (widget.client == null) uncertain = await checkout.pending(journalKey);
       final cart = await api.call('cart') as List;
       for (final shop in shops.where((s) => s['kind'] != 'subsidized')) {
         for (final product in shop['products']) {
@@ -143,12 +185,18 @@ class _HomeState extends State<Home> {
       api.token = data['token'];
       if (widget.client == null)
         await storage.write(key: sessionKey, value: api.token);
-      for (final shop in shops.where((s) => s['kind'] != 'subsidized')) {
-        for (final product in shop['products']) {
-          final qty = counts[product['id']] ?? 0;
-          if (qty > 0)
-            await api.call(
-                'cart', {'product': product['id'], 'quantity': qty}, 'PUT');
+      final guest = [
+        for (final shop in shops.where((s) => s['kind'] != 'subsidized'))
+          for (final p in shop['products'])
+            if ((counts[p['id']] ?? 0) > 0)
+              {'product': p['id'], 'quantity': counts[p['id']]}
+      ];
+      if (guest.isNotEmpty) {
+        final result = await api.call('cart', {'items': guest});
+        if (mounted && result['preserved'].isNotEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content:
+                  Text('برای اقلام تکراری یا ناموجود، سبد ذخیره‌شده حفظ شد.')));
         }
       }
       await load();
@@ -209,24 +257,30 @@ class _HomeState extends State<Home> {
       total += chosen['fee'] as int;
     }
     final payload = <String, dynamic>{
-      'request_id': keys.putIfAbsent(id, () => const Uuid().v4()),
       'business': id,
       'total': total,
       if (reservation) 'window': slots[id],
       if (chosen?['id'] != null) 'address': chosen!['id'],
       'items': items
     };
-    await run(() async {
-      await api.call('purchases', payload);
-      keys.remove(id);
-      slots.remove(id);
-      for (final row in items) {
-        counts.remove(row['product']);
-      }
-      tab = reservation ? 1 : 2;
-      await load();
-    });
+    await sendCheckout(payload);
   }
+
+  Future<void> sendCheckout(Json payload) => run(() async {
+        final key = journalKey;
+        try {
+          final result = await checkout.send(key, payload, api);
+          final reservation = result['window'] != null;
+          slots.remove(payload['business']);
+          for (final item in payload['items']) {
+            counts.remove(item['product']);
+          }
+          tab = reservation ? 1 : 2;
+        } finally {
+          uncertain = await checkout.pending(key);
+        }
+        await load();
+      });
 
   Widget shopCard(Json shop) {
     final id = shop['id'] as int;
@@ -274,18 +328,21 @@ class _HomeState extends State<Home> {
                                 ? null
                                 : (_) => setState(() {
                                       slots[id] = w['id'];
-                                      keys.remove(id);
                                     }))
                     ])
                   ],
                   if (items.isNotEmpty) ...[
                     const SizedBox(height: 10),
-                    if (market && shop['response_minutes']!=null)
-                      Text('حداکثر انتظار پاسخ و مهلت لغو آزاد از ثبت سفارش: ${fa(shop["response_minutes"])} دقیقه'),
+                    if (market && shop['response_minutes'] != null)
+                      Text(
+                          'حداکثر انتظار پاسخ و مهلت لغو آزاد از ثبت سفارش: ${fa(shop["response_minutes"])} دقیقه'),
                     Text('پرداخت حضوری • ${money(total)}'),
                     const SizedBox(height: 8),
                     FilledButton(
-                        onPressed: busy || !canSend
+                        onPressed: busy ||
+                                !canSend ||
+                                uncertain != null ||
+                                (api.token != null && profile == null)
                             ? null
                             : () => submit(shop, total, items),
                         child: Text(api.token == null
@@ -304,7 +361,6 @@ class _HomeState extends State<Home> {
     void add(int diff) {
       void update() {
         counts[id] = n + diff;
-        keys.remove(shop);
       }
 
       if (market && api.token != null) {
@@ -327,9 +383,10 @@ class _HomeState extends State<Home> {
         if (market) Text(' • ${fa(p["stock"])} عدد'),
         IconButton(
             tooltip: 'افزودن',
-            onPressed: busy || n >= (market ? p['stock'] as int : limit)
-                ? null
-                : () => add(1),
+            onPressed:
+                busy || n >= 100 || n >= (market ? p['stock'] as int : limit)
+                    ? null
+                    : () => add(1),
             icon: const Icon(Icons.add_circle_outline)),
         Text(fa(n)),
         IconButton(
@@ -379,7 +436,10 @@ class _HomeState extends State<Home> {
                   content: action == 'cancel' && order['window'] != null
                       ? const Text(
                           'در لغو دیرهنگام سهمیهٔ نوبت روزانه بازنمی‌گردد.')
-                      : action=='cancel' && order['state']!='pending' ? const Text('پس از مهلت آزاد، لغو نیازمند تأیید فروشنده است. بی‌پاسخی به معنی رد درخواست است و آماده‌سازی ادامه دارد.') : null,
+                      : action == 'cancel' && order['state'] != 'pending'
+                          ? const Text(
+                              'پس از مهلت آزاد، لغو نیازمند تأیید فروشنده است. بی‌پاسخی به معنی رد درخواست است و آماده‌سازی ادامه دارد.')
+                          : null,
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(c),
@@ -391,31 +451,33 @@ class _HomeState extends State<Home> {
       if (ok != true) return;
     }
     await run(() async {
-      final result=await api.call('purchases/${order["id"]}/actions', data);
-      if(mounted && ['expired','unresolved'].contains(result['state'])){
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(labels[result['state']]!)));
+      final result = await api.call('purchases/${order["id"]}/actions', data);
+      if (mounted && ['expired', 'unresolved'].contains(result['state'])) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(labels[result['state']]!)));
       }
       await load();
     });
   }
 
   Future<void> reconcile(Json row) async {
-    final decisions=<Json>[];
-    for(final item in row['items']){
-      if(!mounted) return;
-      final int qty=item['quantity'];
-      final value=await ask(context,'${item["name"]} • ${fa(qty)} عدد',
-          hint:'تعداد قابل فروش را وارد کنید. باقی‌مانده ضایعات ثبت می‌شود.');
-      if(value==null || !mounted) return;
-      final n=int.tryParse(latin(value));
-      if(n==null || n<0 || n>qty){
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعداد معتبر نیست')));
+    final decisions = <Json>[];
+    for (final item in row['items']) {
+      if (!mounted) return;
+      final int qty = item['quantity'];
+      final value = await ask(context, '${item["name"]} • ${fa(qty)} عدد',
+          hint: 'تعداد قابل فروش را وارد کنید. باقی‌مانده ضایعات ثبت می‌شود.');
+      if (value == null || !mounted) return;
+      final n = int.tryParse(latin(value));
+      if (n == null || n < 0 || n > qty) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('تعداد معتبر نیست')));
         return;
       }
-      decisions.add({'line':item['line'],'returned':n,'wasted':qty-n});
+      decisions.add({'line': item['line'], 'returned': n, 'wasted': qty - n});
     }
     await run(() async {
-      await api.call('purchases/${row["id"]}/reconcile',{'lines':decisions});
+      await api.call('purchases/${row["id"]}/reconcile', {'lines': decisions});
       await load();
     });
   }
@@ -457,16 +519,23 @@ class _HomeState extends State<Home> {
     final state = row['state'];
     final pendingCancel = row['cancel_requested'] == true;
     final actions = pendingCancel
-        ? (seller ? ['approve_cancel','deny_cancel',if(state=='accepted') 'prepare',if(state=='preparing') 'ready'] : <String>[])
+        ? (seller
+            ? [
+                'approve_cancel',
+                'deny_cancel',
+                if (state == 'accepted') 'prepare',
+                if (state == 'preparing') 'ready'
+              ]
+            : <String>[])
         : seller
-        ? (state == 'ready' && row['area'] != ''
-            ? ['dispatch']
-            : sellerActions[state] ?? <String>[])
-        : state == 'reserved'
-            ? ['move', 'cancel']
-            : ['pending','accepted','preparing','ready'].contains(state)
-                ? ['cancel']
-                : <String>[];
+            ? (state == 'ready' && row['area'] != ''
+                ? ['dispatch']
+                : sellerActions[state] ?? <String>[])
+            : state == 'reserved'
+                ? ['move', 'cancel']
+                : ['pending', 'accepted', 'preparing', 'ready'].contains(state)
+                    ? ['cancel']
+                    : <String>[];
     return Card(
         child: Padding(
             padding: const EdgeInsets.all(16),
@@ -475,12 +544,18 @@ class _HomeState extends State<Home> {
               Text('${row["name"]} • شماره ${fa(row["id"])}',
                   style: Theme.of(context).textTheme.titleMedium),
               Text(labels[state] ?? state),
-              if (pendingCancel) const Text('درخواست لغو در انتظار پاسخ فروشنده'),
-              if (row['quality_issue']==true) const Text('مهلت تازگی گذشته است. پیش از تحویل با پشتیبانی هماهنگ کنید.'),
-              if (row['free_until']!=null && ['pending','accepted','preparing','ready'].contains(state))
+              if (pendingCancel)
+                const Text('درخواست لغو در انتظار پاسخ فروشنده'),
+              if (row['quality_issue'] == true)
+                const Text(
+                    'مهلت تازگی گذشته است. پیش از تحویل با پشتیبانی هماهنگ کنید.'),
+              if (row['free_until'] != null &&
+                  ['pending', 'accepted', 'preparing', 'ready'].contains(state))
                 Text('مهلت لغو آزاد تا ${when(row["free_until"])}'),
-              if (seller && row['reconcile']==true)
-                TextButton(onPressed: busy?null:()=> reconcile(row),child: const Text('بررسی موجودی و ضایعات')),
+              if (seller && row['reconcile'] == true)
+                TextButton(
+                    onPressed: busy ? null : () => reconcile(row),
+                    child: const Text('بررسی موجودی و ضایعات')),
               if (row["start"] != null) Text(when(row["start"])),
               for (final line in row['items'])
                 Text('${line["name"]} × ${fa(line["quantity"])}'),
@@ -512,7 +587,8 @@ class _HomeState extends State<Home> {
                               await load();
                             }))),
               if (row['window'] == null &&
-                  ['completed', 'ready', 'dispatched'].contains(state))
+                  (row['receipt'] != null ||
+                      ['completed', 'ready', 'dispatched'].contains(state)))
                 PaymentPanel(
                     row: row,
                     seller: seller,
@@ -551,22 +627,27 @@ class _HomeState extends State<Home> {
       return const SizedBox.shrink();
     }
     return TextButton(
-        onPressed: busy ? null : () => run(() async {
-          final cursor = closed.last['id'];
-          final path = business == null ? 'purchases' : 'seller';
-          final page = await api.call('$path?before=$cursor') as List;
-          final List more = business == null ? page :
-              page.firstWhere((b) => b['business'] == business['business'])['purchases'];
-          if (more.isEmpty && mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('به پایان تاریخچه رسیدید.')));
-          }
-          rows.addAll(more.cast<Json>());
-        }),
+        onPressed: busy
+            ? null
+            : () => run(() async {
+                  final cursor = closed.last['id'];
+                  final path = business == null ? 'purchases' : 'seller';
+                  final page = await api.call('$path?before=$cursor') as List;
+                  final List more = business == null
+                      ? page
+                      : page.firstWhere((b) =>
+                          b['business'] == business['business'])['purchases'];
+                  if (more.isEmpty && mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text('به پایان تاریخچه رسیدید.')));
+                  }
+                  rows.addAll(more.cast<Json>());
+                }),
         child: const Text('نمایش سوابق قدیمی‌تر'));
   }
 
   List<Widget> body() {
+    if (hidden) return [];
     if (tab == 0) {
       final results = shops.where((s) =>
           (s['kind'] != 'subsidized') == market &&
@@ -713,7 +794,7 @@ class _HomeState extends State<Home> {
                         await storage.delete(key: sessionKey);
                       counts.clear();
                       slots.clear();
-                      keys.clear();
+                      uncertain = null;
                     }
                   }),
           child: const Text('خروج'))
@@ -778,6 +859,17 @@ class _HomeState extends State<Home> {
                                   trailing: TextButton(
                                       onPressed: refresh,
                                       child: const Text("تلاش دوباره"))),
+                            if (uncertain != null && profile != null)
+                              ListTile(
+                                  title: Text(
+                                      'وضعیت ثبت ${money(uncertain!["total"])} مشخص نیست'),
+                                  subtitle: const Text(
+                                      'با همان شناسه، نتیجه را دریافت یا درخواست قبلی را ثبت کنید.'),
+                                  trailing: TextButton(
+                                      onPressed: busy
+                                          ? null
+                                          : () => sendCheckout(uncertain!),
+                                      child: const Text('ادامه'))),
                             ...body()
                           ]))))),
       bottomNavigationBar: NavigationBar(

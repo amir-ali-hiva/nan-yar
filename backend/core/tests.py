@@ -453,3 +453,12 @@ class WorkflowTests(APITestCase):
         call_command("expire")
         self.assertEqual(Purchase.objects.filter(state="expired").count(), 502)
         self.assertEqual(Notice.objects.filter(event__action="expired").count(), 1004)
+
+    def test_guest_merge_preserves_server_quantity(self):
+        path = "/api/v1/cart"
+        self.client.put(path, {"product": self.p.pk, "quantity": 2}, format="json")
+        result = self.client.post(
+            path, {"items": [{"product": self.p.pk, "quantity": 1}]}, format="json"
+        )
+        self.assertEqual(result.data["preserved"], [self.p.pk])
+        self.assertEqual(self.client.get(path).data[0]["quantity"], 2)

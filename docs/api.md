@@ -11,7 +11,7 @@ Use JSON under /api/v1 without trailing slashes. All routes except catalog and a
 | GET or POST addresses | List or save city, area and details. Include id for editing. DELETE addresses?id=ID removes an owned address. |
 | POST seller/{id}/zones | Set the fee for an area within the seller's city, or pass remove=true. |
 | GET catalog | Approved unpaused businesses, available windows and products. |
-| GET or PUT cart | List the signed-in customer's items or set product and quantity. Zero removes the product. Checkout removes matching cart lines only for submitted products. |
+| GET, POST or PUT cart | List the signed-in customer's items or set product and quantity. Zero removes the product. POST items adds missing guest lines and returns preserved IDs for existing or ineligible products. Checkout removes matching cart lines only for submitted products. |
 | POST seller/apply | name, kind (subsidized, bakery or home), city, area and pickup. Approval is separate. |
 | GET seller | Active memberships, products and current business history. |
 | POST seller/{id}/pause | paused boolean. Existing orders remain visible to the seller. |

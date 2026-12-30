@@ -28,11 +28,12 @@ Future<Json?> collect(
                                       : TextInputType.text,
                                   validator: (value) {
                                     final v = value!.trim();
-                                    if (v.isEmpty)
+                                    if (v.isEmpty && entry.key != 'description')
                                       return 'این قسمت را تکمیل کنید';
                                     if (numeric.contains(entry.key)) {
                                       final n = int.tryParse(latin(v));
-                                      if (n == null || n < 1)
+                                      if (n == null ||
+                                          n < (entry.key == 'fee' ? 0 : 1))
                                         return 'عدد مثبت وارد کنید';
                                       result[entry.key] = n;
                                     } else {
@@ -94,6 +95,7 @@ class ShopControls extends StatelessWidget {
             'name': 'نام نان',
             'price': 'قیمت به تومان',
             'ingredients': 'ترکیبات',
+            'description': 'توضیحات',
             if (subsidized) 'units': 'واحد ظرفیت هر نان'
           },
           numeric: {'price', 'units'},
@@ -128,7 +130,7 @@ class ShopControls extends StatelessWidget {
       if (data == null) return;
       final t =
           DateTime.now().toUtc().add(Duration(minutes: data.remove('delay')));
-      data['start'] = DateTime.utc(t.year, t.month, t.day, t.hour, t.minute)
+      data['start'] = DateTime.utc(t.year, t.month, t.day, t.hour, t.minute + 1)
           .toIso8601String();
       await submit('windows', data);
     }

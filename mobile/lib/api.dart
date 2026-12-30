@@ -6,6 +6,14 @@ const kDebugMode = !bool.fromEnvironment('dart.vm.product') &&
 
 typedef Json = Map<String, dynamic>;
 
+class ApiFailure {
+  final int status;
+  final String message;
+  const ApiFailure(this.status, this.message);
+  @override
+  String toString() => message;
+}
+
 class Api {
   static const root = String.fromEnvironment('API_URL',
       defaultValue: kDebugMode ? 'http://10.0.2.2:8000/api/v1' : '');
@@ -36,9 +44,11 @@ class Api {
       if (response.statusCode == 401) token = null;
       final data = raw.isEmpty ? null : jsonDecode(raw);
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw data is Map && data['detail'] != null
-            ? data['detail'].toString()
-            : 'اطلاعات ارسالی را بررسی کنید';
+        throw ApiFailure(
+            response.statusCode,
+            data is Map && data['detail'] != null
+                ? data['detail'].toString()
+                : 'اطلاعات ارسالی را بررسی کنید');
       }
       return data;
     } on Exception {
