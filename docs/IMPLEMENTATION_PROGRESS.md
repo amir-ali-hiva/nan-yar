@@ -6,6 +6,10 @@ Baseline [audit](AUDIT.md) and [roadmap](RELEASE_ROADMAP.md). Implementation app
 
 P1.2 partial. Logout-all and access revision checks cover mobile bearer sessions. SQLite session regression passed with concurrent devices and an unrelated account. Dart analysis clean and seven Flutter checks passed including remote logout during an open dialog. Foreground detection is periodic and needs physical device and load checks.
 
+## P1.2 exceptional access
+
+D112–113 migration 0022 adds per-order requests, scoped decisions in the MFA admin, customer notices and view records. Rejoining cannot restore an ended grant. Tests covered denial before approval, field limits, expiry, rejoining and dialog removal. PostgreSQL 57 passed, SQLite 55 passed with two lock skips, Flutter 8 passed and Dart analysis clean. Retention and pilot support duties remain open.
+
 ## Current milestone — P1.2 and delivery coverage
 
 The controlled-test increment for D105–110 is complete through migration 0021. The wider P1.2 gate remains open. Work resumed from f1c4909 with migration 0020 already committed and an otherwise clean tree.

@@ -11,6 +11,7 @@ import 'staff.dart';
 import 'payment.dart';
 import 'reviews.dart';
 import 'scan.dart';
+import 'support.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 void main() => runApp(const NanYar());
@@ -976,6 +977,39 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                               'purchases/${row["id"]}/payment/$action', data);
                           await load();
                         })),
+              if (seller && row['access_fields'] != null)
+                Wrap(children: [
+                  TextButton(
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              final data = await accessRequest(
+                                  context, row['access_fields']);
+                              if (data == null || !mounted) return;
+                              await run(() async {
+                                await api.call(
+                                    'purchases/${row["id"]}/access', data);
+                                if (mounted)
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                          content: Text(
+                                              'درخواست برای پشتیبانی ثبت شد')));
+                              });
+                            },
+                      child: const Text('درخواست دسترسی موقت')),
+                  TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => run(() async {
+                                final elapsed = Stopwatch()..start();
+                                final grant = await api.call(
+                                    'purchases/${row["id"]}/access',
+                                    {'action': 'view'});
+                                if (mounted && !hidden && !reload)
+                                  await showGrant(context, grant, elapsed);
+                              }),
+                      child: const Text('مشاهده با مجوز پشتیبانی'))
+                ]),
               if (row['pickup'] != null)
                 Text('محل دریافت فعلی • ${row["pickup"]}'),
               if (row['proposed_pickup'] != null)

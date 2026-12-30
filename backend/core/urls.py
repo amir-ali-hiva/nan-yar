@@ -5,6 +5,7 @@ from .location import DeliveryQuotes
 from .ownership import Ownership
 from .reviews import Complaints, Evaluate, Feedback
 from .staff import Staff
+from .support import ExceptionalAccess
 
 urlpatterns = [
     path("auth/start", identity.Start.as_view()),
@@ -14,6 +15,7 @@ urlpatterns = [
     path("auth/logout", identity.Logout.as_view()),
     path("profile", views.Profile.as_view()),
     path("addresses", seller.Addresses.as_view()),
+    path("purchases/<int:pk>/access", ExceptionalAccess.as_view()),
     path("purchases/<int:pk>/complaints", Complaints.as_view()),
     path("feedback/<int:pk>/<str:action>", Feedback.as_view()),
     path("catalog", views.Catalog.as_view()),

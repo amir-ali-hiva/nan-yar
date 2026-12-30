@@ -23,6 +23,7 @@ String when(String stamp) {
 }
 
 const labels = {
+  'access_granted': 'پشتیبانی دسترسی موقت به اطلاعات سفارش را تأیید کرد',
   'change_pickup': 'پیشنهاد محل دریافت جدید طبق تنظیمات',
   'accept_pickup': 'پذیرش محل جدید',
   'decline_pickup': 'حفظ محل قبلی',

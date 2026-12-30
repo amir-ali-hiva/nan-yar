@@ -62,11 +62,18 @@ class BookingPolicy(m.Model):
     amendment_minutes = m.PositiveSmallIntegerField(
         default=15, validators=[MinValueValidator(1)]
     )
+    access_min = m.PositiveSmallIntegerField(
+        default=5, validators=[MinValueValidator(1)]
+    )
+    access_max = m.PositiveSmallIntegerField(default=60)
+    access_default = m.PositiveSmallIntegerField(default=15)
     moves = m.PositiveSmallIntegerField(default=2)
 
     def clean(self):
         from django.core.exceptions import ValidationError
 
+        if not self.access_min <= self.access_default <= self.access_max:
+            raise ValidationError("بازه دسترسی موقت معتبر نیست")
         if (self.online_min is None) != (self.online_max is None) or (
             self.online_max is not None and self.online_min > self.online_max
         ):
@@ -722,3 +729,39 @@ class Amendment(m.Model):
     outcome = m.CharField(max_length=30, blank=True)
     resolved = m.DateTimeField(null=True)
     removed = m.JSONField(default=list)
+
+
+class AccessRequest(m.Model):
+    purchase = m.ForeignKey(Purchase, m.PROTECT)
+    member = m.ForeignKey(Membership, m.PROTECT)
+    reason = m.CharField(max_length=500)
+    requested = m.JSONField()
+    created = m.DateTimeField(auto_now_add=True)
+    decision = m.CharField(
+        max_length=10, choices=[("approve", "تأیید"), ("deny", "رد")], blank=True
+    )
+    explanation = m.CharField(max_length=500, blank=True)
+    reviewer = m.ForeignKey(User, m.PROTECT, null=True)
+    decided = m.DateTimeField(null=True)
+    expires = m.DateTimeField(null=True)
+    revoked = m.DateTimeField(null=True)
+    minutes = m.PositiveSmallIntegerField()
+    phone = m.BooleanField(default=False)
+    address = m.BooleanField(default=False)
+    point = m.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(
+                fields=["purchase", "member"],
+                condition=Q(decided=None, revoked=None),
+                name="one_pending_access",
+            )
+        ]
+
+
+class AccessView(m.Model):
+    grant = m.ForeignKey(AccessRequest, m.PROTECT)
+    actor = m.ForeignKey(User, m.PROTECT)
+    at = m.DateTimeField(auto_now_add=True)
+    fields = m.JSONField()

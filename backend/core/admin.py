@@ -1,3 +1,4 @@
+from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.models import User
@@ -6,6 +7,8 @@ from django_otp.admin import OTPAdminSite
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from .models import (
+    AccessRequest,
+    AccessView,
     AddressAccess,
     Adjustment,
     AdjustmentDispute,
@@ -517,3 +520,92 @@ class TransferAdmin(History):
 
 
 site.register(Amendment, History)
+
+
+class GrantForm(forms.ModelForm):
+    class Meta:
+        model = AccessRequest
+        fields = ("decision", "explanation", "minutes", "phone", "address", "point")
+
+    def clean(self):
+        from .support import FIELDS, eligible
+
+        data = super().clean()
+        if self.errors:
+            return data
+        grant = self.instance
+        if not data["decision"] or not data["explanation"]:
+            raise forms.ValidationError("تصمیم و علت را وارد کنید")
+        fields = {f for f in FIELDS if data[f]}
+        policy = BookingPolicy.current()
+        if data["decision"] == "approve":
+            if (
+                not fields
+                or not fields.issubset(grant.requested)
+                or not eligible(grant.purchase, grant.member)
+            ):
+                raise forms.ValidationError("مجوز یا فیلدهای انتخابی معتبر نیست")
+            if not policy.access_min <= data["minutes"] <= policy.access_max:
+                raise forms.ValidationError("مدت دسترسی خارج از محدوده است")
+        elif fields:
+            raise forms.ValidationError("برای رد درخواست فیلدی انتخاب نکنید")
+        return data
+
+
+@admin.register(AccessRequest, site=site)
+class GrantAdmin(admin.ModelAdmin):
+    form = GrantForm
+    list_display = (
+        "id",
+        "purchase_id",
+        "member_id",
+        "decision",
+        "created",
+        "expires",
+        "revoked",
+    )
+    readonly_fields = (
+        "purchase",
+        "member",
+        "reason",
+        "requested",
+        "created",
+        "reviewer",
+        "decided",
+        "expires",
+        "revoked",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and (
+            obj is None
+            or (
+                not obj.revoked
+                and not obj.decided
+                and request.user.pk
+                not in (obj.member.user_id, obj.purchase.customer_id)
+            )
+        )
+
+    def get_object(self, request, object_id, from_field=None):
+        obj = super().get_object(request, object_id, from_field)
+        if obj and request.method == "POST":
+            Business.objects.select_for_update().get(pk=obj.purchase.business_id)
+            return AccessRequest.objects.select_for_update().get(pk=obj.pk)
+        return obj
+
+    def save_model(self, request, obj, form, change):
+        from .support import record_decision
+
+        record_decision(obj, request.user)
+
+
+@admin.register(AccessView, site=site)
+class GrantViews(History):
+    list_display = ("grant_id", "actor", "fields", "at")

@@ -293,7 +293,9 @@ class AddressInput(s.ModelSerializer):
         from .location import coordinates
 
         if ("latitude" in data) != ("longitude" in data):
-            raise s.ValidationError({"detail": "هر دو مختصات را با هم وارد یا پاک کنید"})
+            raise s.ValidationError(
+                {"detail": "هر دو مختصات را با هم وارد یا پاک کنید"}
+            )
         coordinates(data)
         return data
 

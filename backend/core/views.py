@@ -369,6 +369,23 @@ def show(item, user):
         ]
     if item.window_id is None and hasattr(item, "receipt"):
         result["receipt"] = receipt_view(item.receipt)
+    if (
+        not customer
+        and item.state in CLOSED
+        and item.destination
+        and (
+            item.state in ("completed", "not_delivered")
+            or item.events.filter(action="accepted").exists()
+        )
+        and item.business.members.filter(
+            Q(role__in=["owner", "manager"]) | Q(pk=item.operator_id),
+            active=True,
+            user=user,
+        ).exists()
+    ):
+        result["access_fields"] = ["phone", "address"] + (
+            ["point"] if item.destination_point else []
+        )
     if not customer and item.state not in CLOSED:
         result["first_name"] = (
             item.customer.first_name.split()[0]

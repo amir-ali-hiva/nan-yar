@@ -95,6 +95,8 @@ Depends on 1.1–1.4 for identity and event attribution. Integrate finance repor
 
 P1.2 verification now includes multi-session logout and a foreground dialog test. Check propagation latency on pilot networks.
 
+P1.2 exceptional-access checks cover field selection, expiry and departure. Keep historical retention and support staffing as pilot prerequisites.
+
 ## P2 — Release qualification
 
 | Gate | Required evidence |

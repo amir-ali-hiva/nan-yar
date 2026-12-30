@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nanyar/ui.dart';
 import 'package:nanyar/api.dart';
 import 'package:nanyar/main.dart';
+import 'package:nanyar/support.dart';
 
 class Fixture extends Api {
   @override
@@ -61,6 +62,26 @@ class Devices extends Fixture {
 }
 
 void main() {
+  testWidgets('support dialog removes approved fields at expiry',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+        home: Builder(
+            builder: (c) => TextButton(
+                onPressed: () => showGrant(
+                    c,
+                    {
+                      'remaining_ms': 1000,
+                      'fields': <String, dynamic>{'address': 'Unit'}
+                    },
+                    Stopwatch()),
+                child: const Text('Open')))));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Unit'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Unit'), findsNothing);
+  });
   testWidgets('remote logout clears account and closes a sensitive dialog',
       (tester) async {
     final api = Devices()..token = 'test';

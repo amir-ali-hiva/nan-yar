@@ -50,6 +50,7 @@ def end_membership(actor, member):
     ):
         raise PermissionDenied()
     require(active.active and active.role != "owner", "عضویت قابل لغو نیست")
+    active.accessrequest_set.filter(revoked=None).update(revoked=timezone.now())
     active.active = False
     active.save(update_fields=["active"])
     active.assignments.update(operator=None)

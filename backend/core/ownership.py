@@ -165,6 +165,11 @@ def decide_transfer(pk, reviewer, approve):
             k: v[:2] for k, v in transfer.roster.items()
         }:
             return False
+        from .models import AccessRequest
+
+        AccessRequest.objects.filter(member__business=shop, revoked=None).update(
+            revoked=now
+        )
         old.active = False
         old.save(update_fields=["active"])
         new, _ = Membership.objects.update_or_create(
