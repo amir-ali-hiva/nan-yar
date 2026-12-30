@@ -28,9 +28,28 @@ Future<Json?> collect(
                                       : TextInputType.text,
                                   validator: (value) {
                                     final v = value!.trim();
-                                    if (v.isEmpty && entry.key != 'description')
+                                    if (v.isEmpty &&
+                                        !{
+                                          'description',
+                                          'province',
+                                          'latitude',
+                                          'longitude',
+                                          'instructions',
+                                          'separate_pickup'
+                                        }.contains(entry.key))
                                       return 'این قسمت را تکمیل کنید';
-                                    if (numeric.contains(entry.key)) {
+                                    if ({'latitude', 'longitude', 'km'}
+                                        .contains(entry.key)) {
+                                      final value = double.tryParse(
+                                          latin(v).replaceAll('٫', '.'));
+                                      if (v.isNotEmpty &&
+                                          (value == null ||
+                                              !value.isFinite ||
+                                              (entry.key == 'km' &&
+                                                  value <= 0)))
+                                        return 'عدد معتبر وارد کنید';
+                                      result[entry.key] = value;
+                                    } else if (numeric.contains(entry.key)) {
                                       final n = int.tryParse(latin(v));
                                       if (n == null ||
                                           n <
@@ -297,6 +316,17 @@ class ShopControls extends StatelessWidget {
             child: const Text('زمان آماده‌سازی و پاسخ')),
         TextButton(
             onPressed: production, child: const Text('افزودن شیفت تولید')),
+        if (shop['privacy'] != null)
+          TextButton(
+              onPressed: () => editPrivacy(context, shop, submit),
+              child: const Text('حریم خصوصی و محل دریافت')),
+        if (shop['coverage'] != null)
+          TextButton(
+              onPressed: () => editCoverage(context, shop['coverage'], submit),
+              child: const Text('استان و تعرفه فاصله')),
+        if ((shop['coverage']?['bands'] ?? []).isNotEmpty)
+          const Text(
+              'ارسال شعاعی فعال است. تعرفه محله‌ها تا حذف همه بازه‌ها غیرفعال است.'),
         for (final z in shop['zones'])
           ListTile(
               title: Text(z['area']),
@@ -361,4 +391,197 @@ class ShopControls extends StatelessWidget {
       ])
     ]);
   }
+}
+
+typedef LocationSubmit = Future<void> Function(String, Json);
+
+Future<bool> confirmPublic(BuildContext context, String preview) async =>
+    await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+                title: const Text('هشدار انتشار عمومی'),
+                content: SingleChildScrollView(
+                    child: Text(
+                        'نشانی دقیق و مختصات ثبت‌شده برای همه قابل مشاهده خواهد بود.\n$preview')),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(c, false),
+                      child: const Text('بازگشت')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(c, true),
+                      child: const Text('انتشار عمومی'))
+                ])) ??
+    false;
+
+Future<void> editPrivacy(
+    BuildContext context, Json shop, LocationSubmit submit) async {
+  final Json info = shop['privacy'];
+  String level = info['visibility'], separate = info['separate_pickup'];
+  String home = info['pickup'];
+  bool pickup = info['pickup_enabled'];
+  String preview() {
+    final point = shop['coverage'];
+    return [
+      info['city'],
+      if (level != 'A') info['area'],
+      if (level == 'D') home,
+      if (level == 'D' && point?['latitude'] != null)
+        '${point["latitude"]}, ${point["longitude"]}'
+    ].join(' • ');
+  }
+
+  final choice = await showDialog<String>(
+      context: context,
+      builder: (c) => StatefulBuilder(builder: (c, update) {
+            final invalid = home.isEmpty ||
+                pickup &&
+                    (level == 'A' || level == 'B') &&
+                    (separate.isEmpty || separate == home);
+            return AlertDialog(
+                title: const Text('حریم خصوصی'),
+                content: SingleChildScrollView(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  for (final entry in {
+                    'A': 'فقط شهر',
+                    'B': 'شهر و محله',
+                    'C': 'نشانی دقیق پس از پذیرش حضوری',
+                    'D': 'نشانی و مختصات عمومی'
+                  }.entries)
+                    ListTile(
+                        selected: entry.key == level,
+                        leading: Icon(entry.key == level
+                            ? Icons.check_circle
+                            : Icons.circle_outlined),
+                        title: Text(entry.value),
+                        onTap: () => update(() => level = entry.key)),
+                  TextFormField(
+                      initialValue: home,
+                      decoration:
+                          const InputDecoration(labelText: 'نشانی اصلی دریافت'),
+                      onChanged: (v) => update(() => home = v.trim())),
+                  Text('نمای عمومی • ${preview()}'),
+                  SwitchListTile(
+                      title: const Text('دریافت حضوری'),
+                      value: pickup,
+                      onChanged: (v) => update(() => pickup = v)),
+                  TextFormField(
+                      initialValue: separate,
+                      decoration: const InputDecoration(
+                          labelText: 'محل دریافت جداگانه'),
+                      onChanged: (v) => update(() => separate = v.trim())),
+                  if (home.isEmpty)
+                    const Text('نشانی اصلی را وارد کنید.')
+                  else if (invalid)
+                    const Text(
+                        'برای این سطح محل جداگانه وارد کنید یا دریافت حضوری را ببندید.'),
+                  if (pickup)
+                    Text(
+                        'محل دریافت سفارش‌های جدید • ${separate.isEmpty ? home : separate}'),
+                  TextButton(
+                      onPressed: () => Navigator.pop(c, 'hide'),
+                      child:
+                          const Text('پنهان‌سازی اضطراری و توقف دریافت حضوری'))
+                ])),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(c),
+                      child: const Text('بازگشت')),
+                  FilledButton(
+                      onPressed:
+                          invalid ? null : () => Navigator.pop(c, 'save'),
+                      child: const Text('ذخیره'))
+                ]);
+          }));
+  if (choice == null || !context.mounted) return;
+  final emergency = choice == 'hide';
+  final publish = level == 'D' && !emergency;
+  if (publish && !await confirmPublic(context, preview())) return;
+  if (!context.mounted) return;
+  await submit('privacy', {
+    if (!emergency) 'pickup': home,
+    'visibility': emergency ? 'A' : level,
+    'pickup_enabled': pickup && !emergency,
+    'separate_pickup': separate,
+    'emergency': emergency,
+    'confirm': publish
+  });
+}
+
+Future<void> editCoverage(
+    BuildContext context, Json info, LocationSubmit submit) async {
+  final origin = await collect(
+      context,
+      'مبدأ ارسال',
+      {
+        'province': 'استان',
+        'latitude': 'عرض جغرافیایی',
+        'longitude': 'طول جغرافیایی'
+      },
+      initial: info);
+  if (origin == null || !context.mounted) return;
+  final bands = List<Json>.from(info['bands']);
+  final save = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+          builder: (c, update) => AlertDialog(
+                  title: const Text('شعاع ارسال با فاصله مستقیم'),
+                  content: SingleChildScrollView(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    if (bands.isEmpty)
+                      const Text('بدون بازه، تعرفه محله‌ها اعمال می‌شود.'),
+                    for (final b in bands)
+                      ListTile(
+                          title: Text(
+                              'تا ${fa(b["km"])} کیلومتر • ${money(b["fee"])}'),
+                          subtitle: Text('${fa(b["transport_minutes"])} دقیقه'),
+                          trailing: IconButton(
+                              tooltip: 'حذف بازه',
+                              icon: const Icon(Icons.remove_circle_outline),
+                              onPressed: () => update(() => bands.remove(b)))),
+                    TextButton(
+                        onPressed: () async {
+                          final b = await collect(c, 'بازه ارسال', {
+                            'km': 'تا چند کیلومتر',
+                            'fee': 'کرایه به تومان',
+                            'minutes': 'زمان ارسال به دقیقه'
+                          }, numeric: {
+                            'fee',
+                            'minutes'
+                          });
+                          if (b == null || !c.mounted) return;
+                          update(() {
+                            bands.removeWhere((old) => old['km'] == b['km']);
+                            bands.add({
+                              'km': b['km'],
+                              'fee': b['fee'],
+                              'transport_minutes': b['minutes']
+                            });
+                            bands.sort((a, b) => a['km'].compareTo(b['km']));
+                          });
+                        },
+                        child: const Text('افزودن یا جایگزینی بازه')),
+                    if (bands.isNotEmpty && origin['latitude'] == null)
+                      const Text('برای ارسال شعاعی، مختصات مبدأ را وارد کنید.')
+                  ])),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(c),
+                        child: const Text('بازگشت')),
+                    FilledButton(
+                        onPressed:
+                            bands.isNotEmpty && origin['latitude'] == null
+                                ? null
+                                : () => Navigator.pop(c, true),
+                        child: const Text('ذخیره'))
+                  ])));
+  if (save != true || !context.mounted) return;
+  final publish = info['public'] == true;
+  if (publish &&
+      !await confirmPublic(
+          context,
+          origin['latitude'] == null
+              ? 'بدون مختصات'
+              : '${origin["latitude"]}, ${origin["longitude"]}')) return;
+  if (context.mounted)
+    await submit('coverage', {...origin, 'bands': bands, 'confirm': publish});
 }

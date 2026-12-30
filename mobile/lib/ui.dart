@@ -23,6 +23,9 @@ String when(String stamp) {
 }
 
 const labels = {
+  'change_pickup': 'پیشنهاد محل دریافت جدید طبق تنظیمات',
+  'accept_pickup': 'پذیرش محل جدید',
+  'decline_pickup': 'حفظ محل قبلی',
   'amend': 'پیشنهاد اصلاح سفارش',
   'amend_reminder': 'یادآوری اصلاح سفارش',
   'amend_accepted': 'پیشنهاد اصلاح پذیرفته شد',

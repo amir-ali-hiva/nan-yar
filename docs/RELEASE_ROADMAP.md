@@ -42,6 +42,8 @@ Dependencies are Gate A and approved policy ownership. Covers H08 M01 M07 M08 M0
 
 ### 1.2 Identity, business administration and privacy
 
+Home privacy settings, publication confirmation, emergency suspension, pickup changes by consent and server-side delivery pricing have automated coverage through migration 0021. Verify immediate removal across devices, open dialogs, exceptional access and historical retention before signing off H02. M05 still requires discovery and map verification.
+
 Transfer requests now support reauthentication, roster decisions and administrative verification. Document storage, transfer race testing and historical aggregate reporting remain open.
 
 Depends on 1.1. Covers H02 H03 H09 H10 M05 M07 and D41–52, D106–116.

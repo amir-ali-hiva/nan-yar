@@ -55,6 +55,55 @@ Future<void> main() async {
     final done = (await buyer.call('purchases')).first;
     check(done['state'] == 'completed' && !done.containsKey('pickup'));
     check((await buyer.call('notifications')).first['action'] == 'completed');
+    await seller.call('seller/${shop["id"]}/coverage', {
+      'province': 'Test',
+      'latitude': 35,
+      'longitude': 51,
+      'bands': [
+        {'km': 3, 'fee': 7, 'transport_minutes': 10}
+      ]
+    });
+    final address = await buyer.call('addresses', {
+      'city': shop['city'],
+      'area': shop['area'],
+      'details': 'Test unit',
+      'latitude': 35.01,
+      'longitude': 51,
+      'instructions': 'Test bell'
+    });
+    final quote = (await buyer.call('delivery-quotes/${shop["id"]}')).single;
+    check(quote['id'] == address['id'] &&
+        quote['fee'] == 7 &&
+        quote['minutes'] == 10);
+    final delivery = await buyer.call('purchases', {
+      'business': shop['id'],
+      'request_id': const Uuid().v4(),
+      'address': address['id'],
+      'total': product['price'] + quote['fee'],
+      'items': [
+        {'quantity': 1, 'product': product['id']}
+      ]
+    });
+    final detail = 'purchases/${delivery["id"]}';
+    var current = await seller.call(detail);
+    check(
+        !current.containsKey('point') && !current.containsKey('instructions'));
+    for (final action in ['accept', 'prepare', 'ready', 'dispatch']) {
+      current = await seller.call(
+          '$detail/actions', {'action': action, 'version': current['version']});
+      check(current['instructions'] == 'Test bell' &&
+          current['point'].first == 35.01 &&
+          !current.containsKey('code'));
+    }
+    final handed = await seller.call('$detail/actions', {
+      'action': 'deliver',
+      'version': current['version'],
+      'code': (await buyer.call(detail))['code']
+    });
+    check(handed['state'] == 'completed' &&
+        !handed.containsKey('destination') &&
+        !handed.containsKey('instructions') &&
+        !handed.containsKey('point'));
     await seller.call('auth/logout', {});
     await buyer.call('auth/logout', {});
   } finally {

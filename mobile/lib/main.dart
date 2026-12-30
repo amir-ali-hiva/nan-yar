@@ -231,8 +231,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Future<void> address([Json? previous]) async {
-    final data = await collect(context, 'نشانی من',
-        {'city': 'شهر', 'area': 'محله', 'details': 'خیابان، پلاک و واحد'},
+    final data = await collect(
+        context,
+        'نشانی من',
+        {
+          'province': 'استان',
+          'city': 'شهر',
+          'area': 'محله',
+          'details': 'خیابان، پلاک و واحد',
+          'latitude': 'عرض جغرافیایی برای ارسال شعاعی',
+          'longitude': 'طول جغرافیایی برای ارسال شعاعی',
+          'instructions': 'راهنمای تحویل (اختیاری)'
+        },
         initial: previous);
     if (data != null)
       await run(() async {
@@ -250,27 +260,36 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final int id = shop['id'];
     final reservation = shop['kind'] == 'subsidized';
     Json? chosen;
-    if (!reservation && shop['zones'].isNotEmpty) {
+    if (!reservation &&
+        (shop['zones'].isNotEmpty ||
+            shop['radius'] == true ||
+            shop['pickup_enabled'] == false)) {
+      List<Json>? quotes;
+      await run(() async {
+        quotes = (await api.call('delivery-quotes/$id') as List).cast<Json>();
+      });
+      if (!mounted || hidden || quotes == null || api.token == null) return;
       chosen = await showDialog<Json>(
           context: context,
           builder: (c) =>
               SimpleDialog(title: const Text('روش دریافت'), children: [
-                SimpleDialogOption(
-                    onPressed: () =>
-                        Navigator.pop(c, <String, dynamic>{'fee': 0}),
-                    child: Text('حضوری • ${money(total)}')),
-                for (final z in shop['zones']) ...[
-                  ListTile(
-                      title: Text('ارسال به ${z["area"]}'),
-                      subtitle: Text('کرایه ${money(z["fee"])}')),
-                  for (final a in addresses.where((a) =>
-                      a['city'] == shop['city'] && a['area'] == z['area']))
+                if (shop['pickup_enabled'] != false)
+                  SimpleDialogOption(
+                      onPressed: () =>
+                          Navigator.pop(c, <String, dynamic>{'fee': 0}),
+                      child: Text('حضوری • ${money(total)}')),
+                if (quotes!.isEmpty)
+                  Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(shop['radius'] == true
+                          ? 'نشانی دارای مختصات در محدوده ارسال پیدا نشد.'
+                          : 'نشانی در محدوده ارسال پیدا نشد.')),
+                for (final q in quotes!)
+                  for (final a in addresses.where((a) => a['id'] == q['id']))
                     SimpleDialogOption(
-                        onPressed: () => Navigator.pop(c,
-                            <String, dynamic>{'fee': z['fee'], 'id': a['id']}),
+                        onPressed: () => Navigator.pop(c, q),
                         child: Text(
-                            '${a["details"]} • مجموع ${money(total + (z["fee"] as int))}'))
-                ],
+                            '${a["city"]} • ${a["details"]} • کرایه ${money(q["fee"])} • ${fa(q["minutes"])} دقیقه • مجموع ${money(total + (q["fee"] as int))}')),
                 TextButton(
                     onPressed: () =>
                         Navigator.pop(c, <String, dynamic>{'add': true}),
@@ -403,6 +422,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       style: Theme.of(context).textTheme.titleLarge),
                   Text(
                       '${shop["city"]}  ·  ${shop["area"]}  ·  ${shop["kind"] == "home" ? "خانگی" : market ? "آزاد" : "دولتی"}'),
+                  if ((shop['public_address'] ?? '').isNotEmpty)
+                    Text(shop['public_address']),
+                  if ((shop['public_point'] ?? []).isNotEmpty)
+                    SelectableText(shop['public_point'].join(', '),
+                        textDirection: TextDirection.ltr),
                   for (final date in shop['management_changes'] ?? [])
                     Text('تغییر مدیریت: ${when(date)}'),
                   if (shop['ratings'] != null)
@@ -458,7 +482,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         child: Text(api.token == null
                             ? 'ورود برای ادامه'
                             : market
-                                ? ((shop['zones'] ?? []).isEmpty
+                                ? ((shop['zones'] ?? []).isEmpty &&
+                                        shop['radius'] != true &&
+                                        shop['pickup_enabled'] != false
                                     ? 'ثبت سفارش حضوری'
                                     : 'انتخاب روش دریافت')
                                 : 'تأیید نوبت'))
@@ -581,6 +607,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
     if ([
       'cancel',
+      'change_pickup',
+      'accept_pickup',
+      'decline_pickup',
       'reject',
       'complete',
       'confirm_delivery',
@@ -806,7 +835,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               Text(money(row['total'])),
               if (row['area'] != '')
                 Text('ارسال به ${row["area"]} • کرایه ${money(row["fee"])}'),
+              if ((row['city'] ?? '').isNotEmpty) Text(row['city']),
+              if (row['approx_km'] != null)
+                Text('فاصله مستقیم تقریبی ${fa(row["approx_km"])} کیلومتر'),
               if (row['destination'] != null) Text(row['destination']),
+              if ((row['instructions'] ?? '').isNotEmpty)
+                Text(row['instructions']),
+              if ((row['point'] ?? []).isNotEmpty)
+                SelectableText(row['point'].join(', '),
+                    textDirection: TextDirection.ltr),
               if (row['contact'] != null) SelectableText(row['contact']),
               if (seller &&
                   shop?['role'] != 'operator' &&
@@ -884,7 +921,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                               'purchases/${row["id"]}/payment/$action', data);
                           await load();
                         })),
-              if (row['pickup'] != null) Text(row['pickup']),
+              if (row['pickup'] != null)
+                Text('محل دریافت فعلی • ${row["pickup"]}'),
+              if (row['proposed_pickup'] != null)
+                Text('پیشنهاد فروشنده • ${row["proposed_pickup"]}'),
+              if (!pendingChange)
+                for (final action in [
+                  if (seller && row['can_change_pickup'] == true)
+                    'change_pickup',
+                  if (!seller && row['proposed_pickup'] != null) ...[
+                    'accept_pickup',
+                    'decline_pickup'
+                  ]
+                ])
+                  TextButton(
+                      onPressed: busy ? null : () => change(row, action),
+                      child: Text(labels[action]!)),
               if (row['code'] != null)
                 Center(
                     child: Column(children: [

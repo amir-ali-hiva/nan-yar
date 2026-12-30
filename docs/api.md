@@ -8,7 +8,7 @@ Use JSON under /api/v1 without trailing slashes. All routes except catalog and a
 | POST auth/verify | Supply phone and code. Returns token. |
 | POST auth/logout | Revoke this session. |
 | GET or PATCH profile | Read the account or update name. |
-| GET or POST addresses | List or save city, area and details. Include id for editing. DELETE addresses?id=ID removes an owned address. |
+| GET or POST addresses | List or save city, area, details and optional province, instructions and coordinates. Include id for editing. Supply latitude and longitude together or clear both with null. DELETE addresses?id=ID removes an owned address. |
 | POST seller/{id}/zones | Set the fee for an area within the seller's city, or pass remove=true. |
 | POST seller/{id}/fulfillment | Set preorder, response_minutes, prepare_minutes and buffer_minutes. |
 | POST seller/{id}/production | Add non-overlapping start, end and capacity. End is promised handover. |
@@ -57,3 +57,11 @@ For an accepted ready-made order send amend with reason and changes. Each change
 After actual handover without a usable code, a seller can submit unconfirmed with a reason from pickup ready or delivery dispatched. The courier form can report the same outcome. This closes destination access. Customers use confirm_delivery or dispute_delivery. Unanswered cases escalate after 24 hours via expire. A staff reviewer must record a decision before resolving an escalated case. Payments remain separate.
 
 A stale version, invalid transition or shortage returns 409. Refresh before retrying. Validation failures return 400, invalid sessions 401 and disallowed access 403 or 404.
+
+## Delivery coverage and home pickup
+
+- GET `delivery-quotes/{business}` requires authentication. The array contains only eligible saved addresses of the caller with address `id`, `fee` in toman and transport `minutes`. Checkout checks coverage again and rejects a stale total. The delivery city, instructions and coordinate pair are copied at checkout. Older orders without a city retain the original courier-page fallback to the business city.
+- POST `seller/{business}/coverage` accepts province, latitude, longitude and bands from an owner or manager. Each band requires an increasing upper limit in km, fee and transport_minutes. Distances use straight-line great-circle distance. Empty bands restore exact province, city and neighborhood matching. Owners and managers must explicitly confirm public location updates with `confirm: true` in mode D.
+- POST `seller/{business}/privacy` is limited to the home business owner. Send visibility, pickup_enabled, separate_pickup and optionally pickup. A shows city, B and C show neighborhood, D publishes the main address and available coordinates with explicit confirmation. A and B require a separate site for pickup. Emergency suspension uses `emergency: true`, A and disabled pickup. It suppresses pickup details and proposals on subsequent reads.
+- For active accepted pickup orders an owner or manager uses the versioned action `change_pickup` to propose the current site. Only the customer receives proposed_pickup and may use `accept_pickup` or `decline_pickup`. The latter retains the existing agreement. The proposal does not consume an item amendment.
+- Pending delivery views omit the precise destination, point, instructions and contact. After acceptance eligible staff receive those fields with access logging. Completed orders omit them. Clients must refresh to observe changes made on another device.

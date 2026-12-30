@@ -1,6 +1,6 @@
 # NanYar | نان‌یار
 
-Android Flutter client and Django REST backend for subsidized bread reservations, marketplace pickup and neighborhood delivery. This is a development build. See [the approved plan](docs/v1-plan.md), [business decisions](docs/decisions.md) and [API notes](docs/api.md).
+Android Flutter client and Django REST backend for subsidized bread reservations, marketplace pickup and neighborhood or straight-line radius delivery. This is a development build. See [the approved plan](docs/v1-plan.md), [business decisions](docs/decisions.md) and [API notes](docs/api.md).
 
 ## Local setup on Windows
 
@@ -37,7 +37,9 @@ Use a separate customer number such as `09000000009`. The bakery reservation own
 2. On another client, sign in as the corresponding seller. Accept the pickup order, start preparation and mark it ready. For a reservation, wait for the booked window.
 3. Refresh the customer history. Enter the customer's six-digit code or scan the QR on the seller device. For subsidized reservations, record handover separately after check-in.
 4. For a partial subsidized handover select the shortfall action and enter actual quantities for every item. Create shared BreadType records in the admin before listing equivalent breads across bakeries. A customer can use a compensatory reservation on the same day. If check-in was missed, run expire, then submit an absence report as the bakery. Tap the customer notice to acknowledge viewing. Appeal from the reservation. Administrators record reasons before resolving escalated cases.
-5. For delivery, add a neighborhood fee under seller controls and save a customer address with exactly the same city and neighborhood. Select it at checkout. Dispatch after marking ready. The owner or manager can create a private courier link. Open it in a separate browser on the same host, request the courier code, verify it and use the customer's handover code at delivery. An emulator URL using 10.0.2.2 needs the equivalent loopback host when testing on the PC.
+
+   A home business owner can preview location visibility, edit the pickup address, set a separate meeting point or suspend pickup in an emergency. Publishing exact information requires confirmation. Use synthetic addresses only. To change an accepted pickup, propose the saved location from that order and respond from the buyer account. Verify that declining preserves the earlier agreement.
+5. For neighborhood delivery, add a fee and transport time under seller controls. Match the customer province, city and neighborhood exactly. For radius delivery, enter the dispatch coordinates and distance bands, then save an address with both coordinates. Select a server-quoted address at checkout. Remove all bands to resume neighborhood pricing. Dispatch after marking ready. The owner or manager can create a private courier link. Open it in a separate browser on the same host, request the courier code, verify it and use the customer's handover code at delivery. An emulator URL using 10.0.2.2 needs the equivalent loopback host when testing on the PC.
 6. An owner can invite a manager or operator from the team section. Sign in with the invited synthetic number and accept in the account tab. Assign an operator from an active delivery order. Refresh the second client after any membership change.
 7. Sellers can record collection separately from delivery. Customers can confirm or contest receipts and submit service and product reviews after handover. Review text flagged by configured terms or basic contact detection awaits admin review.
 
@@ -91,4 +93,4 @@ Run `./scripts/build-release.ps1 -ApiUrl $ApprovedHttpsEndpoint` on Windows with
 
 ## Release gaps
 
-Outstanding work includes photo uploads, mapped discovery and radius-based fees, independent reservation pools, delay replanning and alternative resources, production-backed substitutions, courier correction requests, financial evidence and refund escalation, moderation appeals and escalation, penalties, delivery reminders, production integrations, broader admin controls, final branding, device testing and deployment rehearsals. Do not launch the pilot from this build.
+Outstanding work includes photo uploads, mapped discovery, independent reservation pools, delay replanning and alternative resources, production-backed substitutions, courier correction requests, financial evidence and refund escalation, moderation appeals and escalation, penalties, delivery reminders, production integrations, broader admin controls, final branding, device testing and deployment rehearsals. Do not launch the pilot from this build.

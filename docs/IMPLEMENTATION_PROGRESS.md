@@ -2,7 +2,17 @@
 
 Baseline [audit](AUDIT.md) and [roadmap](RELEASE_ROADMAP.md). Implementation approved with local-only SMS simulation. Public deployment remains on hold.
 
-## Current milestone — P0
+## Current milestone — P1.2 and delivery coverage
+
+The controlled-test increment for D105–110 is complete through migration 0021. The wider P1.2 gate remains open. Work resumed from f1c4909 with migration 0020 already committed and an otherwise clean tree.
+
+- Backend and courier page — added a destination city snapshot for cross-city radius delivery, restricted proposal text to the buyer, rejected one-sided coordinate edits, and enabled owner updates to the main pickup address. Older deliveries cannot reconstruct a missing city.
+- Flutter — connected saved addresses to server quotes, added visibility preview, explicit opt-in to exact publication, separate pickup, emergency suspension, location-change consent and distance band editing. Display fees in toman. No SMS changes or external map service.
+- Verification on 2026-12-30 — PostgreSQL 17.12 applied 0019–0021 and passed 53/53 tests including last-unit races and live Dart pickup and radius delivery. SQLite passed 51 with the two locking checks skipped. No migration drift detected. Dart analysis reported no issues and all six Flutter tests passed, including publication cancellation and Persian decimal entry with free delivery. Ruff import and Pyflakes checks passed.
+- H02 and M05 remain partial. Server reads enforce privacy after suspension and handover. Immediate remote revocation on an already open client, open dialogs, exceptional access, retention and map discovery still need work or evidence. The Android SDK blocker recorded below remains unverified on devices. Use synthetic data only.
+- Next acceptance checks include remote revocation across sessions, scoped support access and independent capacity pools. Follow the remaining roadmap gates before any deployment. Q127 remains open.
+
+## Prior implementation history
 
 - Updated D7 and cross-cutting SMS scope, plan, API, README and acceptance gates. Added loopback and forwarding checks for the local backend and no-store API responses. Verification still requires the issued OTP.
 - Remaining gates include Android builds, active work, safe retries, privacy, expiry, quality controls, P1 domain work and P2 qualification. Full acceptance is tracked separately from partial implementation.
