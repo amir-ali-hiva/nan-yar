@@ -557,8 +557,7 @@ class Reconcile(APIView):
         )
         data.is_valid(raise_exception=True)
         choices = {row["line"]: row for row in data.validated_data}
-        released = item.work.filter(released=True).values("product_id")
-        lines = list(item.lines.exclude(product_id__in=released).order_by("batch_id"))
+        lines = list(item.lines.exclude(work__released=True).order_by("batch_id"))
         require(
             len(lines) == len(choices) == len(data.validated_data),
             "همه اقلام را بررسی کنید",
@@ -575,8 +574,8 @@ class Reconcile(APIView):
                 if line.batch_id:
                     batch = Batch.objects.select_for_update().get(pk=line.batch_id)
                 else:
-                    work = item.work.get(product=line.product)
-                    require(work.actual_end, "اتمام پخت ثبت نشده است")
+                    work = line.work
+                    require(work and work.actual_end, "اتمام پخت ثبت نشده است")
                     batch = Batch.objects.create(
                         product=line.product,
                         baked=work.actual_end,

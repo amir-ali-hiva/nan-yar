@@ -31,6 +31,7 @@ def reminders_due(now):
                 item.reminder_window = item.window_id
                 item.save(update_fields=["reminder_window"])
     jobs = Work.objects.filter(
+        awaiting_consent=False,
         released=False,
         actual_start=None,
         flagged=False,

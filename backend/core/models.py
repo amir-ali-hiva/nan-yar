@@ -402,6 +402,7 @@ class AddressAccess(m.Model):
 
 
 class Line(m.Model):
+    work = m.OneToOneField("Work", m.PROTECT, null=True, related_name="order_line")
     purchase = m.ForeignKey(Purchase, m.CASCADE, related_name="lines")
     product = m.ForeignKey(Product, m.PROTECT)
     name = m.CharField(max_length=100)
@@ -740,6 +741,7 @@ class ProductionSlot(m.Model):
 
 
 class Work(m.Model):
+    awaiting_consent = m.BooleanField(default=False)
     alternatives = m.JSONField(default=list, blank=True)
     original_start = m.DateTimeField(null=True)
     original_end = m.DateTimeField(null=True)

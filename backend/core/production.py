@@ -196,7 +196,11 @@ def replan(slot, resource, now):
 
 def stage(item, pk, now, resource=None):
     work = get_object_or_404(
-        Work.objects.select_for_update(), purchase=item, pk=pk, released=False
+        Work.objects.select_for_update(),
+        purchase=item,
+        pk=pk,
+        released=False,
+        awaiting_consent=False,
     )
     require(
         item.state in ("accepted", "preparing") and not work.actual_start,

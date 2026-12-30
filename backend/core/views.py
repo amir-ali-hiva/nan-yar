@@ -297,7 +297,7 @@ def show(item, user):
     review = getattr(item, "stock_review", None)
     reconcile = not customer and review is not None and not review.resolved
     jobs = list(item.work.all())
-    released = {w.product_id for w in jobs if w.released}
+    released = {w.pk for w in jobs if w.released}
     result = dict(
         promised_at=item.promised_at,
         work=[
@@ -314,7 +314,7 @@ def show(item, user):
                 original_start=w.original_start,
             )
             for w in jobs
-            if not w.released
+            if not w.released and not w.awaiting_consent
         ]
         if not customer
         else [],
@@ -348,7 +348,7 @@ def show(item, user):
                 quantity=l.quantity,
             )
             for l in item.lines.all()
-            if not reconcile or l.product_id not in released
+            if not reconcile or l.work_id not in released
         ],
     )
     changes = sorted(item.timings.all(), key=lambda x: x.pk)

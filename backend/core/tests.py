@@ -1637,6 +1637,122 @@ class WorkflowTests(APITestCase):
         self.client.force_authenticate(self.customer)
         return proposal.data, batch
 
+    def production_change(self):
+        from .models import ProductionSlot, Work
+
+        self.shop.preorder = True
+        self.shop.save()
+        slot = ProductionSlot.objects.create(
+            business=self.shop,
+            start=self.now,
+            end=self.now + timedelta(minutes=90),
+            capacity=2,
+        )
+        self.data["production_slot"] = slot.pk
+        order = self.post().data
+        self.client.force_authenticate(self.owner)
+        order = self.change(order, "accept").data
+        product = Product.objects.create(
+            name="Alt",
+            business=self.shop,
+            price=8,
+            made_to_order=True,
+            first_minutes=10,
+            fresh_minutes=60,
+        )
+        change = dict(line=order["items"][0]["line"], keep=1, substitute=product.pk)
+        proposal = self.change(order, "amend", changes=[change], reason="loss")
+        self.assertEqual(proposal.status_code, 200, proposal.data)
+        self.assertEqual(proposal.data["work"], [])
+        job = Work.objects.get()
+        self.assertTrue(job.awaiting_consent)
+        self.assertEqual(
+            self.change(proposal.data, "start_work", work=job.pk).status_code, 404
+        )
+        slot.refresh_from_db()
+        self.assertEqual(slot.used, 2)
+        self.client.force_authenticate(self.customer)
+        return proposal.data, slot, job
+
+    def test_accept_production_substitute(self):
+        row, slot, job = self.production_change()
+        response = self.change(row, "accept_change")
+        self.assertEqual(response.data["total"], 26)
+        job.refresh_from_db()
+        self.assertFalse(job.awaiting_consent)
+        self.assertEqual(job.order_line.quantity, 2)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(
+            self.change(response.data, "start_work", work=job.pk).status_code, 200
+        )
+
+    def test_remove_production_substitute(self):
+        row, slot, job = self.production_change()
+        response = self.change(row, "accept_change", removed=[row["items"][0]["line"]])
+        self.assertEqual(response.data["total"], 10)
+        slot.refresh_from_db()
+        self.assertEqual(slot.used, 0)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.change(response.data, "prepare").status_code, 200)
+
+    def test_split_production_substitutes(self):
+        from .models import ProductionSlot, Work
+
+        self.shop.preorder = True
+        self.shop.save()
+        self.batch.available = 1
+        self.batch.save()
+        Batch.objects.create(
+            product=self.p,
+            baked=self.now,
+            fresh_until=self.now + timedelta(hours=3),
+            available=2,
+        )
+        slot = ProductionSlot.objects.create(
+            business=self.shop,
+            start=self.now,
+            end=self.now + timedelta(minutes=90),
+            capacity=3,
+        )
+        self.data["production_slot"] = slot.pk
+        order = self.post().data
+        self.client.force_authenticate(self.owner)
+        order = self.change(order, "accept").data
+        product = Product.objects.create(
+            name="Alt",
+            business=self.shop,
+            price=8,
+            made_to_order=True,
+            first_minutes=10,
+            fresh_minutes=60,
+        )
+        changes = [
+            dict(line=line["line"], keep=0, substitute=product.pk)
+            for line in order["items"]
+        ]
+        self.assertEqual(len(changes), 2)
+        row = self.change(order, "amend", changes=changes, reason="loss").data
+        self.client.force_authenticate(self.customer)
+        response = self.change(row, "accept_change", removed=[changes[0]["line"]])
+        self.assertEqual(response.status_code, 200)
+        slot.refresh_from_db()
+        job = Work.objects.get(released=False)
+        self.assertEqual(slot.used, job.quantity)
+        self.assertEqual(job.order_line.quantity, job.quantity)
+        self.assertEqual(response.data["total"], job.quantity * 8)
+        self.assertEqual(Work.objects.filter(released=True).count(), 1)
+
+    def test_expire_production_substitute(self):
+        from .models import Amendment
+
+        row, slot, job = self.production_change()
+        Amendment.objects.update(expires=self.now)
+        call_command("expire")
+        call_command("expire")
+        slot.refresh_from_db()
+        self.assertEqual(slot.used, 0)
+        self.assertEqual(Purchase.objects.get().state, "stock_shortfall")
+
     def test_substitute_requires_consent(self):
         row, batch = self.propose_change()
         result = self.change(row, "accept_change")

@@ -80,6 +80,10 @@ Optional ordered limits in the admin, product override in seller controls and en
 
 Public reviews beyond the first ten are reachable from Flutter. Equal timestamp ordering and visibility rules passed API checks. PostgreSQL 88 passed, SQLite 84 passed with four concurrency skips. Dart analysis clean and Flutter passed 11. No device claim.
 
+## P1.4 production substitution (0034–0035)
+
+For ready-stock shortfalls with compatible production slots, hold scheduled work and capacity until buyer consent. Removal and expiry release capacity. Each produced line links to its job even when substitutes share a product. Migration 0035 stops on unmatched legacy work. PostgreSQL 95 passed including Dart HTTP smoke, seven contention tests and populated 0021 upgrade. SQLite 88 passed with seven concurrency skips. No model drift. Dart analysis clean and Flutter passed 11. Actual amendment screens, multiple delays and product images still need qualification.
+
 ## Earlier P1.2 delivery coverage
 
 The controlled-test increment for D105–110 is complete through migration 0021. The wider P1.2 gate remains open. Work resumed from f1c4909 with migration 0020 already committed and an otherwise clean tree.

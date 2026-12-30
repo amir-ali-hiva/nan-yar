@@ -43,6 +43,26 @@ class UpgradeTests(TransactionTestCase):
                 request_id=uuid4(),
                 fingerprint="a" * 64,
             )
+            job = insert(
+                "Work",
+                purchase=order,
+                product=product,
+                slot=slot,
+                resource="oven",
+                quantity=2,
+                start=now,
+                end=end,
+                fresh_minutes=45,
+            )
+            insert(
+                "Line",
+                purchase=order,
+                product=product,
+                quantity=2,
+                name="Bread",
+                units=1,
+                price=20,
+            )
             receipt = insert("Receipt", purchase=order, amount=50, method="cash")
             correction = insert(
                 "Correction",
@@ -78,6 +98,7 @@ class UpgradeTests(TransactionTestCase):
             (purchase.state, purchase.total, purchase.receipt.amount),
             ("delivered", 40, 50),
         )
+        self.assertEqual(purchase.lines.get().work_id, job.pk)
         adjustment = models.Adjustment.objects.get(correction__receipt=purchase.receipt)
         self.assertEqual(purchase.receipt.amount + adjustment.delta, purchase.total)
         self.assertTrue(models.Notice.objects.get(pk=notice.pk).queued)

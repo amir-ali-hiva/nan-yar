@@ -31,7 +31,8 @@ Future<Json?> proposeChange(BuildContext context, Json row, Json shop) async {
                       child: const Text('بدون جایگزین')),
                   for (final p in shop['products'])
                     if (p['active'] &&
-                        !p['made_to_order'] &&
+                        (!p['made_to_order'] ||
+                            shop['fulfillment']?['preorder'] == true) &&
                         p['id'] != line['product_id'] &&
                         p['price'] <= line['price'])
                       SimpleDialogOption(

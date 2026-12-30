@@ -411,7 +411,13 @@ def checkout(user, data):
             units=product.units,
         )
         if slot or product.made_to_order:
-            Line.objects.create(**base, quantity=qty)
+            Line.objects.create(
+                **base,
+                quantity=qty,
+                work=next(
+                    (job for job in planned if job.product_id == product.pk), None
+                ),
+            )
             continue
         batches = (
             Batch.objects.select_for_update()
@@ -748,9 +754,15 @@ def transition(user, pk, data):
             replan(work.slot, work.resource, now)
         return finish(item, user, "preparing", action)
     if action == "prepare":
-        require(not item.work.exists(), "ابتدا مرحله تولید را ثبت کنید")
+        require(
+            not item.work.filter(released=False).exists(),
+            "ابتدا مرحله تولید را ثبت کنید",
+        )
     if action == "ready":
-        require(not item.work.filter(actual_end=None).exists(), "پخت تمام نشده است")
+        require(
+            not item.work.filter(released=False, actual_end=None).exists(),
+            "پخت تمام نشده است",
+        )
     if action in ("approve_cancel", "deny_cancel"):
         require(item.cancel_requested_at, "درخواست لغو یافت نشد")
         if action == "approve_cancel":

@@ -13,7 +13,9 @@ from .models import (
     Line,
     Notice,
     Product,
+    ProductionSlot,
     Purchase,
+    Work,
 )
 from .workflow import cancel_accepted, finish, require
 
@@ -77,27 +79,49 @@ def propose(order, user, data, now):
                 business=order.business,
                 active=True,
                 pk=change["substitute"],
-                made_to_order=False,
             )
             require(
                 p.pk != line.product_id and p.price <= line.price,
                 "جایگزین نباید گران‌تر باشد",
             )
             qty = line.quantity - keep
-            batch = (
-                Batch.objects.select_for_update()
-                .filter(
-                    product=p,
-                    baked__lte=now,
-                    fresh_until__gt=order.promised_at or expires,
-                    available__gte=qty,
+            if p.made_to_order:
+                from .production import schedule
+
+                slot = order.business.production_slots.filter(
+                    end=order.promised_at
+                ).first()
+                require(slot, "بازه تولید سازگار با زمان تحویل نیست")
+                _, start, _, planned = schedule(
+                    order.business,
+                    [p],
+                    {p.pk: qty},
+                    slot.pk,
+                    order.transport_minutes,
+                    now,
                 )
-                .order_by("fresh_until", "pk")
-                .first()
-            )
-            require(batch, "موجودی جایگزین کافی نیست")
-            batch.available -= qty
-            batch.save(update_fields=["available"])
+                expires = min(expires, start)
+                job = planned[0]
+                job.purchase = order
+                job.awaiting_consent = True
+                job.save()
+                hold = {"work": job.pk, "batch": None}
+            else:
+                batch = (
+                    Batch.objects.select_for_update()
+                    .filter(
+                        product=p,
+                        baked__lte=now,
+                        fresh_until__gt=order.promised_at or expires,
+                        available__gte=qty,
+                    )
+                    .order_by("fresh_until", "pk")
+                    .first()
+                )
+                require(batch, "موجودی جایگزین کافی نیست")
+                batch.available -= qty
+                batch.save(update_fields=["available"])
+                hold = {"batch": batch.pk}
             entry["substitute"] = dict(
                 product=p.pk,
                 name=p.name,
@@ -105,7 +129,7 @@ def propose(order, user, data, now):
                 ingredients=p.ingredients,
                 allergens=p.allergens,
                 quantity=qty,
-                batch=batch.pk,
+                **hold,
             )
         proposed.append(entry)
     require(expires > now, "زمان کافی برای اصلاح وجود ندارد")
@@ -130,16 +154,38 @@ def resolve(order, user, outcome, removed=()):
     )
     total = order.fee
     remaining = 0
+    needs_production = False
     for line in list(order.lines.all()):
         choice = choices.get(line.pk)
         if choice:
             keep = choice["keep"]
             alt = choice.get("substitute")
             if alt:
-                if outcome == "accepted" and line.pk not in removed:
+                accepted = outcome == "accepted" and line.pk not in removed
+                if "work" in alt:
+                    work = Work.objects.select_for_update().get(
+                        pk=alt["work"],
+                        purchase=order,
+                        awaiting_consent=True,
+                        released=False,
+                    )
+                    if accepted:
+                        require(not work.at_risk, "زمان تولید جایگزین کافی نیست")
+                        needs_production = True
+                    else:
+                        slot = ProductionSlot.objects.select_for_update().get(
+                            pk=work.slot_id
+                        )
+                        slot.used -= work.quantity
+                        slot.save(update_fields=["used"])
+                        work.released = True
+                    work.awaiting_consent = False
+                    work.save(update_fields=["released", "awaiting_consent"])
+                if accepted:
                     Line.objects.create(
                         purchase=order,
                         batch_id=alt["batch"],
+                        work_id=alt.get("work"),
                         product_id=alt["product"],
                         name=alt["name"],
                         price=alt["price"],
@@ -148,7 +194,7 @@ def resolve(order, user, outcome, removed=()):
                     )
                     total += alt["quantity"] * alt["price"]
                     remaining += alt["quantity"]
-                else:
+                elif alt["batch"] is not None:
                     batch = Batch.objects.select_for_update().get(pk=alt["batch"])
                     batch.available += alt["quantity"]
                     batch.save(update_fields=["available"])
@@ -165,7 +211,10 @@ def resolve(order, user, outcome, removed=()):
     amendment.save()
     if outcome == "accepted" and remaining:
         order.total = total
-        return finish(order, user, order.state, "amend_accepted")
+        state = (
+            "preparing" if needs_production and order.state == "ready" else order.state
+        )
+        return finish(order, user, state, "amend_accepted")
     return cancel_accepted(order, user, "stock_shortfall")
 
 

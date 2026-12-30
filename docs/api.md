@@ -95,3 +95,5 @@ Seller actions `inventory_mode` (shared boolean for future batches), `batches` (
 Each seller dashboard bread type includes fresh_min, fresh_default and fresh_max (minutes). For configured types set fresh_minutes on the product within range or send null to reset to default. Omit minutes on new batches to inherit the product limit. Existing batch deadlines are preserved.
 
 When catalog ratings.has_more is true, GET `catalog/{shop}/comments?before={last_id}&updated={encoded_last_timestamp}` returns comments and has_more. Refresh the catalog after edits.
+
+The `amend` action can propose a made-to-order substitute for a batch line when a production slot ends at the original handover and capacity and freshness permit. The expiry is capped by production start. Proposed substitute data carries work and a null batch for this path. Production cannot start before consent. Removal, rejection or expiry releases its reservation.
