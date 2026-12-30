@@ -30,6 +30,7 @@ from .models import (
     Refund,
     Review,
     ReviewRevision,
+    Shift,
     Shortfall,
     StaffEvent,
     Window,
@@ -74,7 +75,15 @@ site.register(TOTPDevice)
 
 @admin.register(Business, site=site)
 class BusinessAdmin(admin.ModelAdmin):
-    readonly_fields = ("kind", "city", "area", "pickup")
+    readonly_fields = (
+        "kind",
+        "city",
+        "area",
+        "pickup",
+        "horizon",
+        "release_hour",
+        "lead_minutes",
+    )
 
     def has_add_permission(self, request):
         return False
@@ -261,7 +270,7 @@ class HandoverAdmin(History):
 
 
 site.register(BreadType)
-site.register([Entitlement, Shortfall], History)
+site.register([Entitlement, Shortfall, Shift], History)
 
 
 @admin.register(AttendanceCase, site=site)

@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from django.db.models import Prefetch, Q
+from django.db.models import Count, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers as s
@@ -22,6 +22,7 @@ from .models import (
 )
 from .payments import receipt_view
 from .reviews import summaries
+from .shifts import available
 from .staff import roster
 from .workflow import bread_key, cancellation_cutoff, checkout, code, transition
 
@@ -96,7 +97,9 @@ class Catalog(APIView):
                 ),
                 Prefetch(
                     "windows",
-                    queryset=Window.objects.filter(start__gte=now).order_by("start"),
+                    queryset=Window.objects.filter(start__gte=now)
+                    .select_related("shift")
+                    .order_by("start"),
                 ),
             )
         )
@@ -142,7 +145,9 @@ class Catalog(APIView):
                             remaining=w.capacity - w.used,
                         )
                         for w in slots
-                        if w.capacity > w.used and w.start >= start
+                        if w.capacity > w.used
+                        and w.start >= start
+                        and available(w, shop, now, policy)
                     ],
                 )
             )
@@ -446,6 +451,25 @@ class Dashboard(APIView):
                     if m.business.kind == "subsidized"
                     else [],
                     membership=m.pk,
+                    shifts=list(
+                        m.business.shifts.filter(closed=None, end__gt=timezone.now())
+                        .annotate(
+                            affected=Count(
+                                "windows__purchase",
+                                filter=Q(
+                                    windows__purchase__state="reserved",
+                                    windows__purchase__deadline__gt=timezone.now(),
+                                ),
+                            )
+                        )
+                        .values("id", "start", "end", "affected", "share")
+                    ),
+                    schedule={
+                        "horizon": m.business.horizon,
+                        "release_hour": m.business.release_hour,
+                        "lead_minutes": m.business.lead_minutes,
+                        "managed": BookingPolicy.current().online_max is not None,
+                    },
                     staff=roster(m),
                     purchases=[
                         show(item, request.user) for item in feed(items, request)

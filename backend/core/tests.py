@@ -672,7 +672,7 @@ class WorkflowTests(APITestCase):
         )
 
     def test_dispute_requires_support(self):
-        from .models import Correction, Adjustment
+        from .models import Adjustment, Correction
         from .payments import support_decide
 
         act = self.paid()
@@ -689,7 +689,7 @@ class WorkflowTests(APITestCase):
         self.assertEqual(Adjustment.objects.get().delta, 10)
 
     def test_unseen_correction_does_not_apply(self):
-        from .models import Correction, Adjustment
+        from .models import Adjustment, Correction
 
         act = self.paid()
         act("correct", amount=45, reason="Count")
@@ -699,7 +699,7 @@ class WorkflowTests(APITestCase):
         self.assertFalse(Adjustment.objects.exists())
 
     def test_customer_correction_view_and_reminder(self):
-        from .models import Correction, Notice, Event
+        from .models import Correction, Event, Notice
 
         act = self.paid()
         act("correct", amount=45, reason="Count")

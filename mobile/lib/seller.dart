@@ -153,7 +153,79 @@ class ShopControls extends StatelessWidget {
       await submit('windows', data);
     }
 
+    Future<void> shift() async {
+      const fields = {
+        'delay': 'چند دقیقه دیگر شروع شود؟',
+        'duration': 'طول شیفت به دقیقه',
+        'minutes': 'مدت نوبت (۱۵، ۳۰، ۴۵ یا ۶۰)',
+        'total': 'ظرفیت کل هر بازه',
+        'share': 'درصد سهم آنلاین'
+      };
+      final form = await collect(context, 'شیفت کاری', fields,
+          numeric: fields.keys.toSet(), initial: {'minutes': 30});
+      if (form == null) return;
+      final t =
+          DateTime.now().toUtc().add(Duration(minutes: form.remove('delay')));
+      final start = DateTime.utc(t.year, t.month, t.day, t.hour, t.minute + 1);
+      final end = start.add(Duration(minutes: form.remove('duration')));
+      await submit('shifts', {
+        ...form,
+        'start': start.toIso8601String(),
+        'end': end.toIso8601String()
+      });
+    }
+
+    Future<void> close(Json shift, bool emergency) async {
+      final reason = await ask(
+          context,
+          emergency
+              ? 'لغو اضطراری ${fa(shift["affected"])} نوبت'
+              : 'توقف رزرو جدید با حفظ نوبت‌ها',
+          numeric: false,
+          hint: 'علت را ثبت کنید');
+      if (reason == null || reason.isEmpty) return;
+      await submit('close_shift', {
+        'id': shift['id'],
+        'affected': shift['affected'],
+        'reason': reason,
+        'emergency': emergency
+      });
+    }
+
     return ExpansionTile(title: const Text('محصولات و ظرفیت'), children: [
+      if (subsidized) ...[
+        TextButton(
+            onPressed: () async {
+              const fields = {
+                'horizon': 'تعداد روزهای قابل رزرو با امروز',
+                'release_hour': 'ساعت آزادسازی به وقت ایران',
+                'lead_minutes': 'حداقل فاصله تا نوبت به دقیقه'
+              };
+              final form = await collect(context, 'تنظیم رزرو', fields,
+                  numeric: fields.keys.toSet(), initial: shop['schedule']);
+              if (form != null) await submit('schedule', form);
+            },
+            child: const Text('تنظیم رزرو')),
+        if (shop['schedule']['managed'])
+          TextButton(onPressed: shift, child: const Text('افزودن شیفت')),
+        for (final sh in shop['shifts'])
+          ListTile(
+              title: Text('${when(sh["start"])} تا ${when(sh["end"])}'),
+              subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                        'سهم آنلاین ${fa(sh["share"])}٪ • ${fa(sh["affected"])} نوبت'),
+                    Wrap(children: [
+                      TextButton(
+                          onPressed: () => close(sh, false),
+                          child: const Text('توقف رزرو جدید')),
+                      TextButton(
+                          onPressed: () => close(sh, true),
+                          child: const Text('تعطیلی اضطراری'))
+                    ])
+                  ]))
+      ],
       if (!subsidized) ...[
         for (final z in shop['zones'])
           ListTile(
@@ -197,7 +269,7 @@ class ShopControls extends StatelessWidget {
             ])),
       Wrap(children: [
         TextButton(onPressed: () => product(), child: const Text('افزودن نان')),
-        if (subsidized)
+        if (subsidized && !shop['schedule']['managed'])
           TextButton(onPressed: window, child: const Text('بازه جدید'))
       ])
     ]);

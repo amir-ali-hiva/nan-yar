@@ -166,6 +166,9 @@ def reserve_window(
         now + timedelta(minutes=business.lead_minutes) <= slot.start,
         "مهلت رزرو تمام شده است",
     )
+    from .shifts import available
+
+    require(available(slot, business, now, policy), "این بازه هنوز قابل رزرو نیست")
     require(slot.capacity - slot.used >= amount, "ظرفیت کافی نیست")
     existing = Purchase.objects.filter(customer=user, window__isnull=False).exclude(
         pk=exclude
@@ -454,9 +457,10 @@ def cancel_accepted(item, user):
 @transaction.atomic
 def transition(user, pk, data):
     User.objects.select_for_update().get(pk=user.pk)
-    item = get_object_or_404(Purchase.objects.select_for_update(), pk=pk)
+    shop_id = get_object_or_404(Purchase.objects.only("business_id"), pk=pk).business_id
+    shop = Business.objects.select_for_update().get(pk=shop_id)
+    item = get_object_or_404(Purchase.objects.select_for_update(), pk=pk, business=shop)
     customer = item.customer_id == user.pk
-    shop = Business.objects.select_for_update().get(pk=item.business_id)
     if not customer and not (
         shop.approved
         and Membership.objects.select_for_update()

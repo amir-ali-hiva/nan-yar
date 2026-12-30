@@ -35,7 +35,25 @@ class BookingPolicy(m.Model):
     )
     correction_reminder_hours = m.PositiveSmallIntegerField(default=12)
     credit_days = m.PositiveSmallIntegerField(default=7)
+    online_min = m.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MaxValueValidator(99)]
+    )
+    online_max = m.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MaxValueValidator(99)]
+    )
+    horizon_max = m.PositiveSmallIntegerField(
+        default=3, validators=[MinValueValidator(1)]
+    )
+    same_day_lead = m.PositiveSmallIntegerField(default=30)
     moves = m.PositiveSmallIntegerField(default=2)
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        if (self.online_min is None) != (self.online_max is None) or (
+            self.online_max is not None and self.online_min > self.online_max
+        ):
+            raise ValidationError("محدوده سهم آنلاین را بررسی کنید")
 
     @classmethod
     def current(cls):
@@ -70,6 +88,10 @@ class Business(m.Model):
     paused = m.BooleanField(default=False)
     lead_minutes = m.PositiveSmallIntegerField(
         default=10, validators=[MinValueValidator(5), MaxValueValidator(20)]
+    )
+    horizon = m.PositiveSmallIntegerField(default=2, validators=[MinValueValidator(1)])
+    release_hour = m.PositiveSmallIntegerField(
+        default=8, validators=[MinValueValidator(6), MaxValueValidator(10)]
     )
     response_minutes = m.PositiveSmallIntegerField(default=10)
 
@@ -137,7 +159,29 @@ class CartLine(m.Model):
         ]
 
 
+class Shift(m.Model):
+    business = m.ForeignKey(Business, m.PROTECT, related_name="shifts")
+    actor = m.ForeignKey(User, m.PROTECT)
+    start = m.DateTimeField()
+    end = m.DateTimeField()
+    minutes = m.PositiveSmallIntegerField()
+    total = m.PositiveIntegerField()
+    share = m.PositiveSmallIntegerField()
+    closed = m.DateTimeField(null=True)
+    closed_by = m.ForeignKey(User, m.PROTECT, null=True, related_name="+")
+    reason = m.CharField(max_length=500, blank=True)
+    emergency = m.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            m.CheckConstraint(condition=Q(start__lt=F("end")), name="shift_positive"),
+            m.CheckConstraint(condition=Q(share__lt=100), name="retain_walk_in"),
+        ]
+
+
 class Window(m.Model):
+    shift = m.ForeignKey(Shift, m.PROTECT, null=True, related_name="windows")
+    release_at = m.DateTimeField(null=True)
     business = m.ForeignKey(Business, m.PROTECT, related_name="windows")
     start = m.DateTimeField(db_index=True)
     end = m.DateTimeField()

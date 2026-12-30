@@ -141,6 +141,8 @@ class Operations(APITestCase):
                     name="Bakery",
                     approved="on",
                     lead_minutes=10,
+                    horizon=2,
+                    release_hour=8,
                     response_minutes=10,
                     _save="Save",
                 ),
@@ -162,6 +164,8 @@ class Operations(APITestCase):
                 appeal_hours=24,
                 unseen_hours=48,
                 credit_days=7,
+                horizon_max=3,
+                same_day_lead=30,
                 dispute_days=7,
                 correction_hours=24,
                 correction_reminder_hours=12,
@@ -251,3 +255,84 @@ class Operations(APITestCase):
         )
         order.refresh_from_db()
         self.assertIsNone(order.operator_id)
+
+    def test_release_time_boundaries(self):
+        from .shifts import release_time
+
+        first = timezone.localtime().replace(hour=11, minute=0, second=0, microsecond=0)
+        policy = BookingPolicy.current()
+        self.assertEqual(
+            release_time(self.shop, first.date(), first, policy),
+            first - timedelta(days=1, hours=3),
+        )
+        self.shop.horizon = 1
+        self.assertEqual(
+            release_time(self.shop, first.date(), first, policy),
+            first - timedelta(minutes=30),
+        )
+
+    def test_shift_grace_release_share_and_emergency(self):
+        from unittest.mock import patch
+
+        from .models import Purchase
+
+        now = timezone.localtime().replace(hour=9, minute=0, second=0, microsecond=0)
+        start = now + timedelta(hours=1)
+        BookingPolicy.objects.create(online_min=10, online_max=50)
+        params = dict(
+            start=start.isoformat(),
+            end=(start + timedelta(minutes=70)).isoformat(),
+            minutes=30,
+            share=60,
+            total=20,
+        )
+        with patch("django.utils.timezone.now", return_value=now):
+            self.assertEqual(
+                self.client.post(
+                    self.path + "shifts", params, format="json"
+                ).status_code,
+                409,
+            )
+            params["share"] = 40
+            self.assertEqual(
+                self.client.post(self.path + "shifts", params, format="json").data[
+                    "windows"
+                ],
+                2,
+            )
+            slot = Window.objects.order_by("pk").first()
+            self.assertEqual(slot.capacity, 8)
+            bread = Product.objects.create(name="B", business=self.shop, price=10)
+            buyer = User.objects.create_user("09000000919")
+            self.client.force_authenticate(buyer)
+            req = dict(
+                business=self.shop.pk,
+                window=slot.pk,
+                total=10,
+                items=[dict(product=bread.pk, quantity=1)],
+                request_id=str(uuid4()),
+            )
+            self.assertEqual(
+                self.client.post("/api/v1/purchases", req, format="json").status_code,
+                201,
+            )
+            self.client.force_authenticate(self.owner)
+            shift = self.client.get("/api/v1/seller").data[0]["shifts"][0]
+            self.assertEqual(shift["affected"], 1)
+            body = dict(
+                id=shift["id"], affected=1, emergency=True, reason="Power outage"
+            )
+            self.assertEqual(
+                self.client.post(
+                    self.path + "close_shift", body, format="json"
+                ).status_code,
+                200,
+            )
+            self.assertFalse(Purchase.objects.get().counts_quota)
+            self.assertEqual(self.client.get("/api/v1/catalog").data[0]["windows"], [])
+            req["request_id"] = str(uuid4())
+            self.client.force_authenticate(buyer)
+            self.assertEqual(
+                self.client.post("/api/v1/purchases", req, format="json").status_code,
+                409,
+            )

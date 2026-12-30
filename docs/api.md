@@ -19,6 +19,9 @@ Use JSON under /api/v1 without trailing slashes. All routes except catalog and a
 | POST seller/{id}/pause | paused boolean. Existing orders remain visible to the seller. |
 | POST seller/{id}/products | name, price, ingredients, description, units, active. Include id for partial update. |
 | POST seller/{id}/batches | product, available and minutes of remaining freshness for a fresh batch baked now. |
+| POST seller/{id}/schedule | Set horizon, lead_minutes and release_hour before creating shifts. |
+| POST seller/{id}/shifts | Submit start and end timestamps, minutes per window, total units per window and share as an integer percentage within policy. |
+| POST seller/{id}/close_shift | Submit shift id, emergency boolean, reason and affected count shown on dashboard. Ordinary closure preserves reservations. |
 | POST seller/{id}/windows | start, minutes and capacity. |
 | GET or POST notifications | GET returns the last 50 visible account events. POST id records the first explicit view, scoped to the recipient. |
 | GET purchases | All active or unresolved purchases plus the latest 100 closed records, newest first. Use ?before=ID with the oldest closed ID for the next history page. The same rule applies per business on GET seller. |

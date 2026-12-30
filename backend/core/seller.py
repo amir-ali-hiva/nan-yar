@@ -88,7 +88,35 @@ class Manage(APIView):
             role__in=["owner", "manager"],
         )
         now = timezone.now()
-        if action == "pause":
+        if action == "shifts" and shop.kind == "subsidized":
+            from .shifts import create_shift
+
+            return Response(
+                {"windows": create_shift(shop, request.user, request.data, now)}
+            )
+        if action == "close_shift" and shop.kind == "subsidized":
+            from .shifts import close_shift
+
+            return Response(
+                {"affected": close_shift(shop, request.user, request.data, now)}
+            )
+        if action == "schedule" and shop.kind == "subsidized":
+            policy = BookingPolicy.current()
+            require(
+                not shop.shifts.filter(closed=None, end__gt=now).exists(),
+                "ابتدا شیفت‌های فعال را بررسی کنید",
+            )
+            shop.horizon = s.IntegerField(
+                min_value=1, max_value=policy.horizon_max
+            ).run_validation(request.data.get("horizon"))
+            shop.lead_minutes = s.IntegerField(
+                min_value=5, max_value=20
+            ).run_validation(request.data.get("lead_minutes"))
+            shop.release_hour = s.IntegerField(
+                min_value=6, max_value=10
+            ).run_validation(request.data.get("release_hour"))
+            shop.save()
+        elif action == "pause":
             shop.paused = s.BooleanField().run_validation(request.data.get("paused"))
             shop.save(update_fields=["paused"])
         elif action == "zones" and shop.kind != "subsidized":
@@ -140,6 +168,10 @@ class Manage(APIView):
                 available=info["available"],
             )
         elif action == "windows" and shop.kind == "subsidized":
+            require(
+                BookingPolicy.current().online_max is None,
+                "برای ساخت نوبت از شیفت استفاده کنید",
+            )
             data = WindowInput(data=request.data)
             data.is_valid(raise_exception=True)
             start = data.validated_data["start"]
