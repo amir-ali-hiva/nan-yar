@@ -75,3 +75,5 @@ Optional `pools` on seller windows or shifts contains entries with unique name, 
 GET `purchases/{id}/move-preview?window={id}` returns start, free_until and late for the buyer. It does not hold capacity. Include expected_late with a move to reject a crossed deadline. GET profile includes attendance with late cancellations over the rolling lookback, equivalent groups and all-time confirmed absences separately.
 
 Run `expire` to create due notices and queue deliveries. The local-only `simulate_notifications` command records simulated attempts. Delivery rows are unique per notice and channel. Simulation has no effect on viewed_at. Operator-configurable reminder defaults for the demo are 30 minutes before pickup and five minutes before a production stage.
+
+GET `seller/{business}/report` returns current management totals, a staff or courier grant ID breakdown and previous management aggregates. Reported includes adjustments. Pending correction is an overlapping subtotal. Refunds are separate. Receipt original_confirmed preserves the original confirmation when the adjusted amount differs.

@@ -3,6 +3,7 @@ from django.urls import path
 from . import identity, payments, seller, views
 from .location import DeliveryQuotes
 from .ownership import Ownership
+from .reports import SellerReport
 from .reviews import Complaints, Evaluate, Feedback
 from .staff import Staff
 from .support import ExceptionalAccess
@@ -33,6 +34,7 @@ urlpatterns = [
     path("staff", Staff.as_view()),
     path("seller", views.Dashboard.as_view()),
     path("seller/apply", seller.Apply.as_view()),
+    path("seller/<int:pk>/report", SellerReport.as_view()),
     path("seller/<int:pk>/<str:action>", seller.Manage.as_view()),
     path("notifications", seller.Inbox.as_view()),
 ]

@@ -284,7 +284,9 @@ def receipt_view(receipt):
         ],
         method=receipt.method,
         issued=receipt.issued,
-        confirmed=bool(receipt.confirmed_at),
+        confirmed=bool(receipt.confirmed_at)
+        and not any(hasattr(c, "adjustment") for c in changes),
+        original_confirmed=bool(receipt.confirmed_at),
         disputed=bool(dispute),
         resolution=dispute.decision if dispute and dispute.resolved else None,
     )

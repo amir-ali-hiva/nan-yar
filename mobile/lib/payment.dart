@@ -161,13 +161,13 @@ class PaymentPanel extends StatelessWidget {
       if (receipt['disputed'])
         Text(receipt['resolution'] ?? 'اعتراض در انتظار بررسی')
       else ...[
-        Text(receipt['confirmed']
+        Text((receipt['original_confirmed'] ?? receipt['confirmed'])
             ? 'رسید اولیه تأیید شده توسط مشتری'
             : 'گزارش دریافت وجه • بدون تأیید مشتری'),
         if (!seller)
           Wrap(children: [
             if (!receipt['confirmed'] &&
-                !receipt['corrections'].any((c)=>c['adjustment']!=null))
+                !receipt['corrections'].any((c) => c['adjustment'] != null))
               TextButton(
                   onPressed: busy ? null : () => send('confirm', {}),
                   child: const Text('تأیید مبلغ')),
@@ -179,3 +179,59 @@ class PaymentPanel extends StatelessWidget {
     ]);
   }
 }
+
+Future<void> showSellerReport(BuildContext context, Json data) =>
+    showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+                title: const Text('عملکرد و وصول وجه'),
+                content: SingleChildScrollView(
+                    child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      const Text(
+                          'گزارش دستی به تومان است و تأیید بانکی محسوب نمی‌شود.'),
+                      for (final key in ['current', 'previous'])
+                        if (data[key] != null) ...[
+                          const Divider(),
+                          Text(
+                              key == 'current'
+                                  ? 'مدیریت فعلی'
+                                  : 'مجموع دوره‌های پیشین',
+                              style: Theme.of(c).textTheme.titleMedium),
+                          for (final metric in {
+                            'orders': 'کل سفارش‌ها و نوبت‌ها',
+                            'completed': 'تکمیل‌شده',
+                            'expired': 'منقضی',
+                            'shortfalls': 'کسری',
+                            'quality': 'هشدار کیفیت',
+                            'outstanding_stock': 'تسویه‌نشده موجودی',
+                            'unconfirmed_starts': 'هشدار شروع تولید'
+                          }.entries)
+                            Text(
+                                '${metric.value} • ${fa(data[key][metric.key])}'),
+                          Text('مبلغ تکمیل‌شده • ${money(data[key]["sales"])}'),
+                          for (final metric in {
+                            'reported': 'وصول گزارش‌شده',
+                            'confirmed': 'تأییدشده',
+                            'unconfirmed': 'بدون تأیید',
+                            'disputed': 'مورد اعتراض',
+                            'review': 'در بررسی پشتیبانی',
+                            'pending_correction': 'از کل، در انتظار اصلاح',
+                            'refunded': 'بازپرداخت تأییدشده'
+                          }.entries)
+                            Text(
+                                '${metric.value} • ${money(data[key]["collections"][metric.key])}'),
+                          if (key == 'current')
+                            for (final e
+                                in (data[key]['collectors'] as Map).entries)
+                              Text(
+                                  '${e.key.startsWith("courier-") ? "پیک" : "همکار"} شماره ${fa(e.key.split("-").last)} • ${money(e.value["reported"])}'),
+                        ]
+                    ])),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(c),
+                      child: const Text('بستن'))
+                ]));

@@ -103,6 +103,8 @@ P1.3 rescheduling shows the resulting cancellation deadline and checks late-stat
 
 P1.1 has local outbox and reminder verification through 0025. Live push provider selection, receipts, callback deduplication and outage tests remain open.
 
+P1.5 reports reconcile approved corrections and separate previous management. Financial evidence and refund authority remain open.
+
 ## P2 — Release qualification
 
 | Gate | Required evidence |

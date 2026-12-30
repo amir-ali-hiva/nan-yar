@@ -1241,6 +1241,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         Text('پنل فروش • ${business["name"]}',
             style: Theme.of(context).textTheme.titleLarge),
         AbsorbPointer(absorbing: busy, child: Team(business, changeStaff)),
+        if (business['role'] != 'operator')
+          TextButton(
+              onPressed: busy
+                  ? null
+                  : () => run(() async {
+                        final report = await api
+                            .call('seller/${business["business"]}/report');
+                        if (mounted && !hidden && !reload)
+                          await showSellerReport(context, report);
+                      }),
+              child: const Text('گزارش عملکرد و وصول وجه')),
         if (business['role'] == 'owner')
           TextButton(
               onPressed: busy

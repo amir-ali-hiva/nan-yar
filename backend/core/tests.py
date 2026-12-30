@@ -813,6 +813,44 @@ class WorkflowTests(APITestCase):
         self.assertEqual(act("collect", amount=30, method="cash").status_code, 200)
         return act
 
+    def test_financial_scope_and_reconciliation(self):
+        from .models import Receipt
+
+        act = self.paid()
+        path = f"/api/v1/seller/{self.shop.pk}/report"
+
+        def report():
+            return self.client.get(path).data
+
+        self.assertEqual(report()["current"]["collections"]["unconfirmed"], 30)
+        self.client.force_authenticate(self.customer)
+        self.assertEqual(self.client.get(path).status_code, 404)
+        self.assertEqual(act("confirm").status_code, 200)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(report()["current"]["collections"]["confirmed"], 30)
+        pk = act("correct", amount=25, reason="Count").data["corrections"][0]["id"]
+        self.assertEqual(report()["current"]["collections"]["pending_correction"], 30)
+        self.client.force_authenticate(self.customer)
+        revised = act("approve_correction", id=pk).data
+        self.assertTrue(revised["original_confirmed"])
+        self.assertFalse(revised["confirmed"])
+        self.client.force_authenticate(self.owner)
+        before = report()["current"]
+        self.assertEqual(before["collections"]["reported"], 25)
+        self.assertEqual(
+            before["collectors"][f"staff-{self.owner.pk}"]["unconfirmed"], 25
+        )
+        self.assertEqual(Receipt.objects.get().amount, 30)
+        self.shop.period += 1
+        self.shop.save()
+        after = report()
+        self.assertEqual(after["current"]["collections"]["reported"], 0)
+        self.assertEqual(after["previous"]["collections"]["reported"], 25)
+        self.assertNotIn("collectors", after["previous"])
+        self.member.role = "operator"
+        self.member.save()
+        self.assertEqual(self.client.get(path).status_code, 404)
+
     def test_receipt_history_and_refund(self):
         from .models import Adjustment, Receipt
 

@@ -26,6 +26,10 @@ Migration 0024 snapshots D25 correction minutes at booking. D26 preview and stal
 
 Migration 0025 adds reminder markers, durable notice routing, unique delivery rows, retry scheduling and a local-only simulator. Pre-upgrade notices are excluded from replay. Verified duplicate sweeps, outage retry, revocation and no simulated view evidence. PostgreSQL 66 passed, SQLite 63 passed with three locking skips, Flutter 9 passed and Dart analysis clean. No live push provider or delivery receipt was tested.
 
+## P1.5 collection reporting
+
+D43, D50 and D120 owner and manager reporting now separates original confirmation, effective amounts, pending changes, disputes, review and confirmed repayments. Prior management returns aggregates only. PostgreSQL 67 passed, SQLite 64 passed with three locking skips, Flutter 9 passed and analysis clean. Report totals were exercised via the API. Physical rendering remains unverified.
+
 ## Earlier P1.2 delivery coverage
 
 The controlled-test increment for D105–110 is complete through migration 0021. The wider P1.2 gate remains open. Work resumed from f1c4909 with migration 0020 already committed and an otherwise clean tree.
