@@ -122,6 +122,8 @@ D85 category policy and seller overrides tested. Validate pilot ranges and hando
 
 ## P2 — Release qualification
 
+Synthetic 0021 upgrade passed through 0033 on both database engines. Require a successful hosted restore comparison and a timed staging recovery before closing M09.
+
 | Gate | Required evidence |
 |---|---|
 | Data and recovery | Upgrade a populated PostgreSQL copy from the previous release, verify constraints, counts, stock, quota and financial totals. Rehearse restore and application rollback without losing carts. Record recovery time and data-loss tolerance |

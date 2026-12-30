@@ -4,7 +4,11 @@ Baseline [audit](AUDIT.md) and [roadmap](RELEASE_ROADMAP.md). Implementation app
 
 ## Current milestone — P1 shared services and business workflows
 
-Through migration 0027 the controlled-test implementation includes support grants, session revocation, independent lines, reservation cutoffs and local notification processing. Gate A and Gate B are still open. Android tools, staging push, pilot parameters, and historical retention remain unresolved. D127 was subsequently approved by the owner. Historical notes below describe their respective commits.
+Through migration 0033 the controlled-test implementation includes support grants, session revocation, independent lines, reservation cutoffs and local notification processing. Gate A and Gate B are still open. Android tools, staging push, pilot parameters, and historical retention remain unresolved. D127 was subsequently approved by the owner. Historical notes below describe their respective commits.
+
+## Upgrade and release checks
+
+The synthetic 0021 to 0033 upgrade passed on SQLite and PostgreSQL 17. It preserves cart quantity, remaining stock, production slot usage, receipt, adjustment and order state and suppresses replay of historical notices. Full run with Dart HTTP smoke passed 87 on PostgreSQL and 83 on SQLite with four PostgreSQL-only concurrency tests skipped. No migration drift detected. CI now compares core data before and after restoring a local fixture with a cart. YAML parsed locally. Hosted execution, pg_dump/pg_restore and application rollback are unverified. Debug and release APK retries both stopped at missing Android SDK.
 
 ## Session revocation
 

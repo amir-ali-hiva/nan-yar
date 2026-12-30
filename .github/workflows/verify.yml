@@ -57,6 +57,22 @@ jobs:
           python manage.py migrate --check
           python manage.py test -v 2 2>&1 | tee "$RUNNER_TEMP/nanyar-tests.log"
           grep -q '^OK$' "$RUNNER_TEMP/nanyar-tests.log"
+      - name: Restore synthetic data into a separate PostgreSQL database
+        working-directory: backend
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          python manage.py seed_demo
+          python manage.py shell -c "from core.models import CartLine, Product, Membership; CartLine.objects.create(customer=Membership.objects.first().user, product=Product.objects.last(), quantity=2)"
+          python manage.py dumpdata core > "$RUNNER_TEMP/source.json"
+          docker exec "$PG_CONTAINER" pg_dump -U nanyar -Fc -f /tmp/demo.dump nanyar
+          docker exec "$PG_CONTAINER" createdb -U nanyar restored
+          docker exec "$PG_CONTAINER" pg_restore --exit-on-error -U nanyar -d restored /tmp/demo.dump
+          export PGDATABASE=restored
+          python manage.py migrate --check
+          python manage.py dumpdata core > "$RUNNER_TEMP/restored.json"
+          cmp "$RUNNER_TEMP/source.json" "$RUNNER_TEMP/restored.json"
       - name: Android checks
         working-directory: mobile
         run: |
