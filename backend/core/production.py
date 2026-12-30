@@ -95,6 +95,11 @@ def schedule(shop, products, amounts, slot_id, transport, now):
             slot=slot, resource=resource, released=False
         ).order_by("-start")
         for prior in busy:
+            require(
+                not (prior.actual_start and not prior.actual_end and prior.end <= now)
+                and not prior.at_risk,
+                "ظرفیت منبع تا رفع تأخیر مشخص نیست",
+            )
             if prior.end > end - duration and prior.start < end:
                 end = prior.start
         start = end - duration
@@ -109,6 +114,10 @@ def schedule(shop, products, amounts, slot_id, transport, now):
                 slot=slot,
                 product=product,
                 resource=resource,
+                original_resource=resource,
+                alternatives=[v for v in product.alternatives if v != resource],
+                original_start=start,
+                original_end=end,
                 quantity=qty,
                 start=start,
                 end=end,
@@ -122,7 +131,10 @@ def schedule(shop, products, amounts, slot_id, transport, now):
 
 def release_work(item):
     for work in item.work.filter(released=False, actual_start=None).order_by("pk"):
-        if item.state != "pending" and work.start <= timezone.now():
+        if (
+            item.state != "pending"
+            and (work.original_start or work.start) <= timezone.now()
+        ):
             continue
         slot = ProductionSlot.objects.select_for_update().get(pk=work.slot_id)
         slot.used -= work.quantity
@@ -131,7 +143,54 @@ def release_work(item):
         work.save(update_fields=["released"])
 
 
-def stage(item, pk, now):
+def replan(slot, resource, now):
+    # The caller locks the business before starting or finishing any stage.
+    jobs = list(
+        Work.objects.select_for_update(of=("self",))
+        .select_related("purchase")
+        .filter(
+            slot=slot,
+            resource=resource,
+            released=False,
+            actual_end=None,
+            purchase__state__in=["pending", "accepted", "preparing"],
+        )
+        .order_by("start", "pk")
+    )
+    cursor = now
+    for job in jobs:
+        if job.actual_start:
+            cursor = max(cursor, job.actual_start + (job.end - job.start))
+    for job in jobs:
+        if job.actual_start:
+            continue
+        duration = job.end - job.start
+        start = max(job.start, cursor)
+        end = start + duration
+        limit = job.purchase.promised_at - timedelta(
+            minutes=job.purchase.transport_minutes
+        )
+        if end > limit:
+            if not job.at_risk and job.purchase.state != "pending":
+                from .models import Event, Notice
+
+                event = Event.objects.create(
+                    purchase=job.purchase, action="production_risk"
+                )
+                Notice.objects.create(user_id=job.purchase.customer_id, event=event)
+            job.at_risk = True
+            job.save(update_fields=["at_risk"])
+        elif start != job.start or job.at_risk:
+            if not job.original_start:
+                job.original_start, job.original_end = job.start, job.end
+                job.original_resource = job.resource
+            job.start, job.end = start, end
+            job.at_risk = False
+            job.save()
+        cursor = end
+
+
+def stage(item, pk, now, resource=None):
     work = get_object_or_404(
         Work.objects.select_for_update(), purchase=item, pk=pk, released=False
     )
@@ -139,6 +198,22 @@ def stage(item, pk, now):
         item.state in ("accepted", "preparing") and not work.actual_start,
         "مرحله قابل شروع نیست",
     )
+    old = work.resource
+    if resource and resource != old:
+        require(resource in work.alternatives, "منبع جایگزین مجاز نیست")
+        end = now + (work.end - work.start)
+        require(
+            end + timedelta(minutes=item.transport_minutes) <= item.promised_at
+            and not Work.objects.filter(
+                slot=work.slot,
+                resource=resource,
+                released=False,
+                start__lt=end,
+                end__gt=now,
+            ).exists(),
+            "زمان جایگزین کافی نیست",
+        )
+        work.resource = resource
     require(now >= work.slot.start, "شیفت هنوز آغاز نشده است")
     require(
         not Work.objects.filter(
@@ -151,5 +226,18 @@ def stage(item, pk, now):
         ).exists(),
         "منبع در حال استفاده است",
     )
+    duration = work.end - work.start
+    if not work.original_start:
+        work.original_start, work.original_end = work.start, work.end
+        work.original_resource = old
+    if resource and resource != old:
+        work.start, work.end = now, now + duration
     work.actual_start = now
-    work.save(update_fields=["actual_start"])
+    work.at_risk = (
+        now + (work.end - work.start) + timedelta(minutes=item.transport_minutes)
+        > item.promised_at
+    )
+    work.save()
+    replan(work.slot, work.resource, now)
+    if old != work.resource:
+        replan(work.slot, old, now)

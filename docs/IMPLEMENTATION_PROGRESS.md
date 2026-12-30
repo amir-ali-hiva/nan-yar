@@ -48,6 +48,10 @@ D100–103 partial. Migration 0029 separates pre-dispatch consent from transit u
 
 The timing follow-up found that the stock endpoint excluded delay cancellations. The expanded SQLite regression verifies an operator cannot reconcile, a current manager or owner can reconcile once and duplicate submission cannot replenish twice. Flutter 10 passed and analysis clean.
 
+## P1.4 production buffer and alternatives
+
+Migration 0030 records the resource choices and original plan, shifts following work within the available buffer on stage transitions and flags infeasible work. SQLite 77 passed with 3 lock skips, PostgreSQL 80 passed, Flutter 10 passed and Dart analysis clean. Tested a five-minute delay, unchanged cancellation and promise times, resource collision and authorized switch. Cross-slot relocation and full load testing remain open.
+
 ## Earlier P1.2 delivery coverage
 
 The controlled-test increment for D105–110 is complete through migration 0021. The wider P1.2 gate remains open. Work resumed from f1c4909 with migration 0020 already committed and an otherwise clean tree.

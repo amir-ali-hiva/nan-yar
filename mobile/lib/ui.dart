@@ -23,6 +23,7 @@ String when(String stamp) {
 }
 
 const labels = {
+  'production_risk': 'احتمال تأخیر در آماده‌سازی سفارش',
   'delay_cancelled': 'لغو به علت تأخیر فروشنده',
   'timing_proposed': 'پیشنهاد زمان جدید',
   'time_accepted': 'زمان جدید پذیرفته شد',

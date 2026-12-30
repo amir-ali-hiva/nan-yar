@@ -182,6 +182,7 @@ class BreadType(m.Model):
 class Product(m.Model):
     fresh_minutes = m.PositiveSmallIntegerField(null=True, blank=True)
     made_to_order = m.BooleanField(default=False)
+    alternatives = m.JSONField(default=list, blank=True)
     resource = m.CharField(max_length=60, blank=True)
     first_minutes = m.PositiveSmallIntegerField(null=True, blank=True)
     batch_size = m.PositiveSmallIntegerField(null=True, blank=True)
@@ -694,6 +695,11 @@ class ProductionSlot(m.Model):
 
 
 class Work(m.Model):
+    alternatives = m.JSONField(default=list, blank=True)
+    original_start = m.DateTimeField(null=True)
+    original_end = m.DateTimeField(null=True)
+    original_resource = m.CharField(max_length=60, blank=True)
+    at_risk = m.BooleanField(default=False)
     purchase = m.ForeignKey(Purchase, m.PROTECT, related_name="work")
     product = m.ForeignKey(Product, m.PROTECT)
     slot = m.ForeignKey(ProductionSlot, m.PROTECT)

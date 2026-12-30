@@ -34,6 +34,7 @@ Future<Json?> collect(
                                           'province',
                                           'latitude',
                                           'longitude',
+                                          'alternatives',
                                           'instructions',
                                           'separate_pickup'
                                         }.contains(entry.key))
@@ -173,22 +174,30 @@ class ShopControls extends StatelessWidget {
     Future<void> recipe(Json p) async {
       const fields = {
         'resource': 'منبع تولید',
+        'alternatives': 'منابع سازگار اختیاری با ویرگول',
         'first_minutes': 'زمان اولین پخت به دقیقه',
         'batch_size': 'تعداد در هر پخت',
         'extra_minutes': 'زمان هر پخت بعدی (ثابت: صفر)',
         'fresh_minutes': 'تازگی پس از پخت به دقیقه'
       };
-      final form = await collect(context, 'تنظیم پخت سفارشی', fields,
-          numeric: {
-            'first_minutes',
-            'batch_size',
-            'extra_minutes',
-            'fresh_minutes'
-          },
-          initial: p);
-      if (form != null)
+      final form = await collect(context, 'تنظیم پخت سفارشی', fields, numeric: {
+        'first_minutes',
+        'batch_size',
+        'extra_minutes',
+        'fresh_minutes'
+      }, initial: {
+        ...p,
+        'alternatives': (p['alternatives'] ?? []).join('، ')
+      });
+      if (form != null) {
+        form['alternatives'] = (form['alternatives'] as String)
+            .split(RegExp('[،,]'))
+            .map((v) => v.trim())
+            .where((v) => v.isNotEmpty)
+            .toList();
         await submit(
             'products', {'id': p['id'], 'made_to_order': true, ...form});
+      }
     }
 
     Future<void> batch(Json p) async {

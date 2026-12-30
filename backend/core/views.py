@@ -55,6 +55,7 @@ class CheckoutInput(s.Serializer):
 
 class ActionInput(s.Serializer):
     delay_minutes = s.IntegerField(min_value=1, max_value=10080, required=False)
+    resource = s.CharField(max_length=60, required=False)
     expected_late = s.BooleanField(required=False)
     action = s.ChoiceField(
         choices=[
@@ -308,6 +309,9 @@ def show(item, user):
                 started=w.actual_start,
                 finished=w.actual_end,
                 resource=w.resource,
+                alternatives=w.alternatives,
+                at_risk=w.at_risk,
+                original_start=w.original_start,
             )
             for w in jobs
             if not w.released
@@ -656,6 +660,7 @@ class Dashboard(APIView):
                             "bread_type_id",
                             "made_to_order",
                             "resource",
+                            "alternatives",
                             "batch_size",
                             "first_minutes",
                             "extra_minutes",

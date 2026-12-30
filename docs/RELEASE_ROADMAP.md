@@ -112,6 +112,8 @@ P1.4 and P1.6 verification covers the merchandise minimum, future ready stock, c
 
 D100–103 initial consent tests cover approval, independent proposal limits, decline, auto-expiry and transit protection. Production replanning and operational follow-up remain open.
 
+D100 buffer and resource switching have regression coverage. Verify cross-slot recovery, active-work reconciliation and concurrent delays before sign-off.
+
 ## P2 — Release qualification
 
 | Gate | Required evidence |

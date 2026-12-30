@@ -626,7 +626,28 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       'version': order['version'],
       'action': action
     };
+    if (action == 'start_work') {
+      final job = order['work'].firstWhere((j) => j['id'] == work);
+      if ((job['alternatives'] ?? []).isNotEmpty) {
+        final resource = await showDialog<String>(
+            context: context,
+            builder: (c) => SimpleDialog(
+                    title: const Text('شروع پخت با منبع سازگار'),
+                    children: [
+                      for (final name in [
+                        job['resource'],
+                        ...job['alternatives']
+                      ])
+                        SimpleDialogOption(
+                            onPressed: () => Navigator.pop(c, name),
+                            child: Text(name))
+                    ]));
+        if (resource == null) return;
+        data['resource'] = resource;
+      }
+    }
     if (['shortfall', 'report_absence', 'appeal'].contains(action)) {
+      if (!mounted) return;
       final reason = await ask(context, labels[action]!,
           numeric: false, hint: 'شرح و علت را ثبت کنید');
       if (reason == null || reason.isEmpty) return;
@@ -915,7 +936,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               if (seller && ['accepted', 'preparing'].contains(state))
                 for (final job in row['work'] ?? [])
                   ListTile(
-                      title: Text('${job["resource"]} • ${when(job["start"])}'),
+                      title: Text(
+                          '${job["at_risk"] == true ? "خطر تأخیر • " : ""}${job["resource"]} • ${when(job["start"])}'),
                       subtitle: Text(row['items'].firstWhere(
                           (i) => i['product_id'] == job['product'])['name']),
                       trailing: job['finished'] != null

@@ -1121,6 +1121,59 @@ class WorkflowTests(APITestCase):
         self.assertEqual(send("reply"), 409)
         self.assertEqual(ReplyRevision.objects.count(), 2)
 
+    def test_buffer_replan_and_compatible_resource(self):
+        from unittest.mock import patch
+
+        from .models import Work
+
+        self.shop.preorder = True
+        self.shop.save()
+        self.p.first_minutes = 10
+        self.p.fresh_minutes = 120
+        self.p.made_to_order = True
+        self.p.resource = "oven"
+        self.p.alternatives = ["backup"]
+        self.p.save()
+        slot = self.shop.production_slots.create(
+            start=self.now, end=self.now + timedelta(hours=2), capacity=10
+        )
+        self.data.update(production_slot=slot.pk)
+        first = self.post().data
+        self.data.update(request_id=str(uuid4()))
+        second = self.post().data
+        self.client.force_authenticate(self.owner)
+        first = self.change(first, "accept").data
+        second = self.change(second, "accept").data
+        a, b = Work.objects.order_by("pk")
+        with patch(
+            "django.utils.timezone.now", return_value=b.start + timedelta(minutes=5)
+        ):
+            self.assertEqual(
+                self.change(second, "start_work", work=b.pk).status_code, 200
+            )
+        a.refresh_from_db()
+        self.assertEqual(a.start, a.original_start + timedelta(minutes=5))
+        self.assertEqual(a.purchase.original_cutoff, a.original_start)
+        with patch("django.utils.timezone.now", return_value=a.start):
+            self.assertEqual(
+                self.change(
+                    first, "start_work", work=a.pk, resource="other"
+                ).status_code,
+                409,
+            )
+            self.assertEqual(
+                self.change(first, "start_work", work=a.pk).status_code, 409
+            )
+            self.assertEqual(
+                self.change(
+                    first, "start_work", work=a.pk, resource="backup"
+                ).status_code,
+                200,
+            )
+        a.refresh_from_db()
+        self.assertEqual((a.resource, a.original_resource), ("backup", "oven"))
+        self.assertEqual(a.purchase.promised_at, slot.end)
+
     def test_backward_schedule_and_release(self):
         from .models import ProductionSlot, Work
 

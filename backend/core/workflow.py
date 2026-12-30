@@ -726,11 +726,11 @@ def transition(user, pk, data):
             return finish(item, user, "reserved", "moved")
         raise PermissionDenied()
     if action in ("start_work", "end_work"):
-        from .production import stage
+        from .production import replan, stage
 
         require(data.get("work"), "مرحله لازم است")
         if action == "start_work":
-            stage(item, data["work"], now)
+            stage(item, data["work"], now, data.get("resource"))
         else:
             require(state == "preparing", "مرحله فعال نیست")
             work = get_object_or_404(
@@ -741,7 +741,9 @@ def transition(user, pk, data):
                 actual_end=None,
             )
             work.actual_end = now
-            work.save(update_fields=["actual_end"])
+            work.at_risk = False
+            work.save(update_fields=["actual_end", "at_risk"])
+            replan(work.slot, work.resource, now)
         return finish(item, user, "preparing", action)
     if action == "prepare":
         require(not item.work.exists(), "ابتدا مرحله تولید را ثبت کنید")

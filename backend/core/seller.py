@@ -48,6 +48,13 @@ class Apply(APIView):
 
 
 class ProductInput(s.ModelSerializer):
+    alternatives = s.ListField(
+        child=s.CharField(max_length=60), required=False, max_length=20
+    )
+
+    def validate_alternatives(self, value):
+        return list(dict.fromkeys(value))
+
     class Meta:
         model = Product
         fields = [
@@ -62,6 +69,7 @@ class ProductInput(s.ModelSerializer):
             "fresh_minutes",
             "made_to_order",
             "resource",
+            "alternatives",
             "batch_size",
             "extra_minutes",
             "allergens",
