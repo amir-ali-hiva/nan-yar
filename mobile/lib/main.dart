@@ -280,6 +280,8 @@ class _HomeState extends State<Home> {
                   ],
                   if (items.isNotEmpty) ...[
                     const SizedBox(height: 10),
+                    if (market && shop['response_minutes']!=null)
+                      Text('حداکثر انتظار پاسخ و مهلت لغو آزاد از ثبت سفارش: ${fa(shop["response_minutes"])} دقیقه'),
                     Text('پرداخت حضوری • ${money(total)}'),
                     const SizedBox(height: 8),
                     FilledButton(
@@ -377,7 +379,7 @@ class _HomeState extends State<Home> {
                   content: action == 'cancel' && order['window'] != null
                       ? const Text(
                           'در لغو دیرهنگام سهمیهٔ نوبت روزانه بازنمی‌گردد.')
-                      : null,
+                      : action=='cancel' && order['state']!='pending' ? const Text('پس از مهلت آزاد، لغو نیازمند تأیید فروشنده است. بی‌پاسخی به معنی رد درخواست است و آماده‌سازی ادامه دارد.') : null,
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(c),
@@ -389,7 +391,31 @@ class _HomeState extends State<Home> {
       if (ok != true) return;
     }
     await run(() async {
-      await api.call('purchases/${order["id"]}/actions', data);
+      final result=await api.call('purchases/${order["id"]}/actions', data);
+      if(mounted && ['expired','unresolved'].contains(result['state'])){
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(labels[result['state']]!)));
+      }
+      await load();
+    });
+  }
+
+  Future<void> reconcile(Json row) async {
+    final decisions=<Json>[];
+    for(final item in row['items']){
+      if(!mounted) return;
+      final int qty=item['quantity'];
+      final value=await ask(context,'${item["name"]} • ${fa(qty)} عدد',
+          hint:'تعداد قابل فروش را وارد کنید. باقی‌مانده ضایعات ثبت می‌شود.');
+      if(value==null || !mounted) return;
+      final n=int.tryParse(latin(value));
+      if(n==null || n<0 || n>qty){
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعداد معتبر نیست')));
+        return;
+      }
+      decisions.add({'line':item['line'],'returned':n,'wasted':qty-n});
+    }
+    await run(() async {
+      await api.call('purchases/${row["id"]}/reconcile',{'lines':decisions});
       await load();
     });
   }
@@ -429,13 +455,16 @@ class _HomeState extends State<Home> {
 
   Widget purchase(Json row, {bool seller = false}) {
     final state = row['state'];
-    final actions = seller
+    final pendingCancel = row['cancel_requested'] == true;
+    final actions = pendingCancel
+        ? (seller ? ['approve_cancel','deny_cancel',if(state=='accepted') 'prepare',if(state=='preparing') 'ready'] : <String>[])
+        : seller
         ? (state == 'ready' && row['area'] != ''
             ? ['dispatch']
             : sellerActions[state] ?? <String>[])
         : state == 'reserved'
             ? ['move', 'cancel']
-            : state == 'pending'
+            : ['pending','accepted','preparing','ready'].contains(state)
                 ? ['cancel']
                 : <String>[];
     return Card(
@@ -446,6 +475,12 @@ class _HomeState extends State<Home> {
               Text('${row["name"]} • شماره ${fa(row["id"])}',
                   style: Theme.of(context).textTheme.titleMedium),
               Text(labels[state] ?? state),
+              if (pendingCancel) const Text('درخواست لغو در انتظار پاسخ فروشنده'),
+              if (row['quality_issue']==true) const Text('مهلت تازگی گذشته است. پیش از تحویل با پشتیبانی هماهنگ کنید.'),
+              if (row['free_until']!=null && ['pending','accepted','preparing','ready'].contains(state))
+                Text('مهلت لغو آزاد تا ${when(row["free_until"])}'),
+              if (seller && row['reconcile']==true)
+                TextButton(onPressed: busy?null:()=> reconcile(row),child: const Text('بررسی موجودی و ضایعات')),
               if (row["start"] != null) Text(when(row["start"])),
               for (final line in row['items'])
                 Text('${line["name"]} × ${fa(line["quantity"])}'),

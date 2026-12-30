@@ -22,7 +22,7 @@ from .models import (
     Purchase,
     Receipt,
 )
-from .workflow import Conflict, finish, require, verify_handover
+from .workflow import Conflict, finish, flag_quality, require, verify_handover
 
 
 class Issue(APIView):
@@ -135,6 +135,7 @@ def page(request, secret):
             except Conflict:
                 valid = False
             if valid:
+                flag_quality(order, now)
                 if payment and not has_receipt:
                     Receipt.objects.create(
                         purchase=order,

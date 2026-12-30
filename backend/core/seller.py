@@ -201,3 +201,64 @@ class Inbox(APIView):
                 for n in notes.select_related("event__purchase__business")
             ]
         )
+
+
+class StockDecision(s.Serializer):
+    line = s.IntegerField(min_value=1)
+    returned = s.IntegerField(min_value=0)
+    wasted = s.IntegerField(min_value=0)
+
+
+class Reconcile(APIView):
+    @transaction.atomic
+    def post(self, request, pk):
+        from .models import Purchase, StockReview, Event
+
+        item = get_object_or_404(
+            Purchase.objects.select_for_update().exclude(customer=request.user),
+            pk=pk,
+            state="cancelled",
+        )
+        get_object_or_404(
+            Membership.objects.select_for_update(),
+            business=item.business,
+            user=request.user,
+            active=True,
+            business__approved=True,
+        )
+        review = get_object_or_404(
+            StockReview.objects.select_for_update(), purchase=item, resolved=None
+        )
+        data = StockDecision(
+            data=request.data.get("lines")
+            if isinstance(request.data, dict)
+            else request.data,
+            many=True,
+            allow_empty=False,
+        )
+        data.is_valid(raise_exception=True)
+        choices = {row["line"]: row for row in data.validated_data}
+        lines = list(item.lines.order_by("batch_id"))
+        require(
+            len(lines) == len(choices) == len(data.validated_data),
+            "همه اقلام را بررسی کنید",
+        )
+        now = timezone.now()
+        for line in lines:
+            row = choices.get(line.pk)
+            require(
+                row and row["returned"] + row["wasted"] == line.quantity,
+                "مجموع تعداد درست نیست",
+            )
+            line.returned, line.wasted = row["returned"], row["wasted"]
+            if line.returned:
+                batch = Batch.objects.select_for_update().get(pk=line.batch_id)
+                require(batch.fresh_until > now, "مهلت تازگی گذشته است")
+                batch.available += line.returned
+                batch.save(update_fields=["available"])
+            line.save(update_fields=["returned", "wasted"])
+        review.reviewer = request.user
+        review.resolved = now
+        review.save()
+        Event.objects.create(purchase=item, actor=request.user, action="reconciled")
+        return Response({"ok": True})

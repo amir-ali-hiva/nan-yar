@@ -1,5 +1,7 @@
-from core.models import Purchase, Session
-from core.workflow import expire
+from datetime import timedelta
+
+from core.models import Challenge, Event, Notice, Purchase, Session, StockReview
+from core.workflow import expire, flag_quality, timeout_cancel
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
@@ -11,9 +13,49 @@ class Command(BaseCommand):
         due = Purchase.objects.filter(
             state__in=["pending", "reserved"], deadline__lte=now
         )
-        for pk in list(due.values_list("pk", flat=True)[:500]):
+        for pk in (
+            due.order_by("pk").values_list("pk", flat=True).iterator(chunk_size=500)
+        ):
             with transaction.atomic():
                 item = due.select_for_update().filter(pk=pk).first()
                 if item:
                     expire(item)
+        active = Purchase.objects.filter(
+            state__in=["accepted", "preparing", "ready", "dispatched"]
+        )
+        due_ids = (
+            active.filter(quality_flagged_at=None, lines__batch__fresh_until__lte=now)
+            .values_list("pk", flat=True)
+            .distinct()
+        )
+        pending = active.filter(cancel_requested_at__isnull=False).values_list(
+            "pk", flat=True
+        )
+        for pk in due_ids.union(pending).iterator():
+            with transaction.atomic():
+                item = active.select_for_update().filter(pk=pk).first()
+                if item:
+                    timeout_cancel(item, now)
+                    flag_quality(item, now)
+        reminders = StockReview.objects.filter(
+            resolved=None, reminded=False, opened__lte=now - timedelta(minutes=30)
+        )
+        for pk in reminders.values_list("pk", flat=True).iterator():
+            with transaction.atomic():
+                review = reminders.select_for_update().filter(pk=pk).first()
+                if review:
+                    event = Event.objects.create(
+                        purchase=review.purchase, action="stock_reminder"
+                    )
+                    Notice.objects.bulk_create(
+                        [
+                            Notice(event=event, user_id=uid)
+                            for uid in review.purchase.business.members.filter(
+                                active=True
+                            ).values_list("user_id", flat=True)
+                        ]
+                    )
+                    review.reminded = True
+                    review.save(update_fields=["reminded"])
+        Challenge.objects.filter(sent__lte=now - timedelta(minutes=2)).delete()
         Session.objects.filter(expires__lte=now).delete()

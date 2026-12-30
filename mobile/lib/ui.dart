@@ -19,10 +19,19 @@ String when(String stamp) {
   final t = DateTime.parse(stamp).toUtc().add(const Duration(minutes: 210));
   final j = Jalali.fromDateTime(t);
   return fa(
-      '${j.day} ${j.formatter.mN}  ·  ${t.hour.toString().padLeft(2, "0")}:${t.minute.toString().padLeft(2, "0")}');
+      '${j.day} ${j.formatter.mN} ${j.year}  ·  ${t.hour.toString().padLeft(2, "0")}:${t.minute.toString().padLeft(2, "0")}');
 }
 
 const labels = {
+  'approve_cancel': 'پذیرش لغو',
+  'deny_cancel': 'رد لغو',
+  'cancel_denied': 'درخواست لغو رد شد',
+  'cancel_requested': 'درخواست لغو',
+  'cancel_timeout': 'مهلت پاسخ به لغو گذشت',
+  'quality_issue': 'مهلت تازگی گذشته است',
+  'stock_reminder': 'موجودی سفارش لغوشده را بررسی کنید',
+  'late_cancel': 'لغو دیرهنگام',
+  'moved': 'زمان نوبت تغییر کرد',
   'dispatch': 'ثبت ارسال',
   'dispatched': 'در مسیر',
   'collect': 'ثبت دریافت وجه',

@@ -23,6 +23,7 @@ from .models import (
     Notice,
     Product,
     Purchase,
+    StockReview,
     Window,
     Zone,
 )
@@ -70,7 +71,13 @@ def record(item, user, action):
             item.business.members.filter(active=True).values_list("user_id", flat=True)
         )
     )
-    Notice.objects.bulk_create([Notice(user_id=uid, event=event) for uid in recipients])
+    if user is None:
+        recipients.extend(
+            item.business.members.filter(active=True).values_list("user_id", flat=True)
+        )
+    Notice.objects.bulk_create(
+        [Notice(user_id=uid, event=event) for uid in set(recipients)]
+    )
 
 
 def reserve_window(
@@ -173,6 +180,7 @@ def checkout(user, data):
         window=slot,
         state="reserved" if slot else "pending",
         deadline=deadline,
+        original_cutoff=None if slot else deadline,
         total=total,
         area=area,
         destination=destination,
@@ -233,10 +241,11 @@ def release(item):
 
 
 def finish(item, actor, state, action=None):
+    if item.state != state:
+        item.failures = 0
+        item.blocked_until = None
     item.state = state
     item.version += 1
-    item.failures = 0
-    item.blocked_until = None
     item.save()
     record(item, actor, action or state)
     return item
@@ -247,6 +256,37 @@ def expire(item):
         release(item)
         return finish(item, None, "expired")
     return finish(item, None, "unresolved")
+
+
+def flag_quality(item, now):
+    if (
+        item.quality_flagged_at
+        or not item.lines.filter(batch__fresh_until__lte=now).exists()
+    ):
+        return False
+    item.quality_flagged_at = now
+    item.save(update_fields=["quality_flagged_at"])
+    event = Event.objects.create(purchase=item, action="quality_issue")
+    recipients = set(
+        item.business.members.filter(active=True).values_list("user_id", flat=True)
+    )
+    recipients.add(item.customer_id)
+    Notice.objects.bulk_create([Notice(event=event, user_id=uid) for uid in recipients])
+    return True
+
+
+def timeout_cancel(item, now):
+    if item.cancel_requested_at and now >= item.cancel_requested_at + timedelta(
+        minutes=BookingPolicy.current().cancel_response_minutes
+    ):
+        item.cancel_requested_at = None
+        return finish(item, None, item.state, "cancel_timeout")
+
+
+def cancel_accepted(item, user):
+    StockReview.objects.create(purchase=item)
+    item.cancel_requested_at = None
+    return finish(item, user, "cancelled")
 
 
 @transaction.atomic
@@ -267,7 +307,15 @@ def transition(user, pk, data):
     action = data["action"]
     if state in ("pending", "reserved") and item.deadline <= now:
         return expire(item)
+    if timeout_cancel(item, now):
+        return item
     require(data["version"] == item.version, "وضعیت تغییر کرده است")
+    if customer and action == "cancel" and state in ("accepted", "preparing", "ready"):
+        if item.original_cutoff and now < item.original_cutoff:
+            return cancel_accepted(item, user)
+        require(not item.cancel_requested_at, "درخواست لغو در انتظار پاسخ است")
+        item.cancel_requested_at = now
+        return finish(item, user, state, "cancel_requested")
     if customer:
         require(state in ("pending", "reserved"), "در این وضعیت امکان تغییر نیست")
         if action == "cancel":
@@ -317,6 +365,14 @@ def transition(user, pk, data):
             item.changes += 1
             return finish(item, user, "reserved", "moved")
         raise PermissionDenied()
+    if action in ("approve_cancel", "deny_cancel"):
+        require(item.cancel_requested_at, "درخواست لغو یافت نشد")
+        if action == "approve_cancel":
+            return cancel_accepted(item, user)
+        item.cancel_requested_at = None
+        return finish(item, user, state, "cancel_denied")
+    if action in ("dispatch", "deliver"):
+        require(not item.cancel_requested_at, "ابتدا درخواست لغو را بررسی کنید")
     if state == "pending" and action == "reject":
         release(item)
         return finish(item, user, "rejected")
@@ -336,6 +392,16 @@ def transition(user, pk, data):
     if action == "deliver" and item.destination:
         require(state == "dispatched", "ابتدا ارسال را ثبت کنید")
     require(target, "عملیات در این وضعیت مجاز نیست")
+    if action == "accept" and not item.destination:
+        item.agreed_pickup = shop.pickup
+    if not item.window_id and action in (
+        "accept",
+        "prepare",
+        "ready",
+        "dispatch",
+        "deliver",
+    ):
+        flag_quality(item, now)
     if action in ("checkin", "deliver"):
         if action == "checkin":
             require(item.window.start <= now, "نوبت هنوز شروع نشده است")

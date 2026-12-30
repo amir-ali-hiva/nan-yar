@@ -1,15 +1,23 @@
 from datetime import timedelta
 
-from django.db.models import Q, Prefetch
+from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404
-from .models import Product, Batch, Window
 from django.utils import timezone
 from rest_framework import serializers as s
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import AddressAccess, BookingPolicy, Business, Membership, Purchase
+from .models import (
+    AddressAccess,
+    Batch,
+    BookingPolicy,
+    Business,
+    Membership,
+    Product,
+    Purchase,
+    Window,
+)
 from .payments import receipt_view
 from .reviews import summaries
 from .workflow import checkout, code, transition
@@ -33,6 +41,8 @@ class ActionInput(s.Serializer):
     action = s.ChoiceField(
         choices=[
             "cancel",
+            "approve_cancel",
+            "deny_cancel",
             "move",
             "checkin",
             "complete",
@@ -131,20 +141,21 @@ CLOSED = ("completed", "cancelled", "expired", "rejected")
 
 def purchases():
     return Purchase.objects.select_related(
-        "business", "customer", "window", "receipt__dispute"
+        "business", "customer", "window", "receipt__dispute", "stock_review"
     ).prefetch_related("lines", "reviews")
 
 
 def feed(items, request):
-    closed = items.filter(state__in=CLOSED).order_by("-pk")
+    terminal = Q(state__in=CLOSED)
+    if request.path.endswith("/seller"):
+        terminal &= ~Q(stock_review__isnull=False, stock_review__resolved__isnull=True)
+    closed = items.filter(terminal).order_by("-pk")
     if "before" in request.query_params:
         before = s.IntegerField(min_value=1).run_validation(
             request.query_params["before"]
         )
         return closed.filter(pk__lt=before)[:100]
-    return items.filter(
-        ~Q(state__in=CLOSED) | Q(pk__in=closed.values("pk")[:100])
-    ).order_by("-pk")
+    return items.filter(~terminal | Q(pk__in=closed.values("pk")[:100])).order_by("-pk")
 
 
 class PurchaseDetail(APIView):
@@ -160,6 +171,8 @@ class PurchaseDetail(APIView):
 
 def show(item, user):
     customer = item.customer_id == user.pk
+    review = getattr(item, "stock_review", None)
+    reconcile = not customer and review is not None and not review.resolved
     result = dict(
         id=item.pk,
         business=item.business_id,
@@ -172,10 +185,18 @@ def show(item, user):
         total=item.total,
         area=item.area,
         fee=item.fee,
-        closed=item.state in CLOSED,
+        closed=item.state in CLOSED and not reconcile,
+        reconcile=reconcile,
+        cancel_requested=bool(item.cancel_requested_at),
+        free_until=item.original_cutoff,
+        quality_issue=bool(item.quality_flagged_at),
         items=[
             dict(
-                product_id=l.product_id, name=l.name, price=l.price, quantity=l.quantity
+                line=l.pk,
+                product_id=l.product_id,
+                name=l.name,
+                price=l.price,
+                quantity=l.quantity,
             )
             for l in item.lines.all()
         ],
@@ -220,7 +241,7 @@ def show(item, user):
         and not item.destination
         and item.state in ("accepted", "preparing", "ready")
     ):
-        result["pickup"] = item.business.pickup
+        result["pickup"] = item.agreed_pickup
     return result
 
 

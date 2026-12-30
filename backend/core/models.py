@@ -18,6 +18,9 @@ class BookingPolicy(m.Model):
         default=1, validators=[MinValueValidator(1)]
     )
     grace = m.PositiveSmallIntegerField(default=10, validators=[MaxValueValidator(60)])
+    cancel_response_minutes = m.PositiveSmallIntegerField(
+        default=10, validators=[MinValueValidator(1)]
+    )
     moves = m.PositiveSmallIntegerField(default=2)
 
     @classmethod
@@ -178,6 +181,9 @@ class Purchase(m.Model):
     failures = m.PositiveSmallIntegerField(default=0)
     blocked_until = m.DateTimeField(null=True)
     changes = m.PositiveSmallIntegerField(default=0)
+    agreed_pickup = m.CharField(max_length=300, blank=True)
+    quality_flagged_at = m.DateTimeField(null=True)
+    cancel_requested_at = m.DateTimeField(null=True)
     original_cutoff = m.DateTimeField(null=True)
     counts_quota = m.BooleanField(default=True)
 
@@ -187,6 +193,14 @@ class Purchase(m.Model):
                 fields=["customer", "request_id"], name="unique_customer_request"
             )
         ]
+
+
+class StockReview(m.Model):
+    purchase = m.OneToOneField(Purchase, m.PROTECT, related_name="stock_review")
+    opened = m.DateTimeField(auto_now_add=True)
+    reminded = m.BooleanField(default=False)
+    resolved = m.DateTimeField(null=True)
+    reviewer = m.ForeignKey(User, m.PROTECT, null=True)
 
 
 class AddressAccess(m.Model):
@@ -203,6 +217,8 @@ class Line(m.Model):
     price = m.PositiveIntegerField()
     units = m.PositiveIntegerField()
     batch = m.ForeignKey(Batch, m.PROTECT, null=True)
+    returned = m.PositiveIntegerField(default=0)
+    wasted = m.PositiveIntegerField(default=0)
 
 
 class Event(m.Model):

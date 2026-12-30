@@ -348,3 +348,108 @@ class WorkflowTests(APITestCase):
                 result = self.client.get("/api/v1/catalog")
             self.assertEqual(len(result.data), n + 1)
             self.assertLessEqual(len(queries), 9)
+
+    def test_address_profile_and_pickup_agreement(self):
+        self.assertEqual(
+            self.client.patch("/api/v1/profile", {"name": "Buyer"}, format="json").data[
+                "name"
+            ],
+            "Buyer",
+        )
+        url = "/api/v1/addresses"
+        a = self.client.post(
+            url, dict(city="City", area="West", details="1"), format="json"
+        ).data
+        a["details"] = "2"
+        self.assertEqual(self.client.post(url, a, format="json").data["details"], "2")
+        self.assertEqual(
+            self.client.delete(url + "?id=" + str(a["id"])).status_code, 204
+        )
+        order = self.post().data
+        self.client.force_authenticate(self.owner)
+        self.change(order, "accept")
+        Business.objects.update(pickup="changed")
+        self.client.force_authenticate(self.customer)
+        self.assertEqual(
+            self.client.get("/api/v1/purchases").data[0]["pickup"], "private"
+        )
+
+    def test_early_cancellation_and_stock_review(self):
+        row = self.post().data
+        self.client.force_authenticate(self.owner)
+        for action in ("accept", "prepare", "ready"):
+            row = self.change(row, action).data
+        self.client.force_authenticate(self.customer)
+        row = self.change(row, "cancel").data
+        self.assertEqual(row["state"], "cancelled")
+        self.assertEqual(Batch.objects.get().available, 2)
+        url = f"/api/v1/purchases/{row['id']}/reconcile"
+        payload = [dict(line=row["items"][0]["line"], returned=2, wasted=1)]
+        self.assertEqual(self.client.post(url, payload, format="json").status_code, 404)
+        self.client.force_authenticate(self.owner)
+        self.assertTrue(
+            self.client.get("/api/v1/seller").data[0]["purchases"][0]["reconcile"]
+        )
+        self.assertEqual(self.client.post(url, payload, format="json").status_code, 200)
+        self.assertEqual(self.client.post(url, payload, format="json").status_code, 404)
+        self.assertEqual(Batch.objects.get().available, 4)
+
+    def test_quality_and_request_timeout(self):
+        from unittest.mock import patch
+
+        row = self.post().data
+        self.client.force_authenticate(self.owner)
+        row = self.change(row, "accept").data
+        with patch(
+            "django.utils.timezone.now", return_value=self.now + timedelta(hours=3)
+        ):
+            row = self.change(row, "prepare").data
+            self.assertTrue(row["quality_issue"])
+            self.client.force_authenticate(self.customer)
+            row = self.change(row, "cancel").data
+            self.assertTrue(row["cancel_requested"])
+            self.client.force_authenticate(self.owner)
+            row = self.change(row, "ready").data
+            self.assertEqual(self.change(row, "deliver").status_code, 409)
+        with patch(
+            "django.utils.timezone.now", return_value=self.now + timedelta(hours=4)
+        ):
+            call_command("expire")
+            call_command("expire")
+        order = Purchase.objects.get()
+        self.assertEqual(order.events.filter(action="quality_issue").count(), 1)
+        self.assertIsNone(order.cancel_requested_at)
+        self.assertEqual(order.state, "ready")
+
+    def test_late_accept_and_backlog(self):
+        from .models import Notice
+
+        row = self.post().data
+        Purchase.objects.update(deadline=self.now)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.change(row, "accept").data["state"], "expired")
+        self.assertSetEqual(
+            set(
+                Notice.objects.filter(event__action="expired").values_list(
+                    "user_id", flat=True
+                )
+            ),
+            {self.owner.pk, self.customer.pk},
+        )
+        Purchase.objects.bulk_create(
+            [
+                Purchase(
+                    customer=self.customer,
+                    business=self.shop,
+                    state="pending",
+                    deadline=self.now,
+                    request_id=uuid4(),
+                    total=10,
+                )
+                for _ in range(501)
+            ]
+        )
+        call_command("expire")
+        call_command("expire")
+        self.assertEqual(Purchase.objects.filter(state="expired").count(), 502)
+        self.assertEqual(Notice.objects.filter(event__action="expired").count(), 1004)
