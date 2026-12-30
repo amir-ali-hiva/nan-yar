@@ -16,6 +16,7 @@ from .models import (
     Membership,
     Notice,
     Product,
+    SellerChange,
     Window,
     Zone,
 )
@@ -79,7 +80,9 @@ class ProductInput(s.ModelSerializer):
 
 class BatchInput(s.Serializer):
     product = s.IntegerField(min_value=1)
-    available = s.IntegerField(min_value=1, max_value=10000)
+    available = s.IntegerField(min_value=0, max_value=10000)
+    produced = s.IntegerField(min_value=1, max_value=10000, required=False)
+    baked = s.DateTimeField(required=False)
     minutes = s.IntegerField(min_value=1, max_value=1440)
 
 
@@ -102,7 +105,90 @@ class Manage(APIView):
             active=True,
             role__in=["owner", "manager"],
         )
+        log = SellerChange(
+            business=shop, actor=request.user, period=shop.period, action=action
+        )
+        if action == "inventory":
+            key = str(s.UUIDField().run_validation(request.data.get("request_id")))
+            existing = SellerChange.objects.filter(
+                business=shop,
+                actor=request.user,
+                period=shop.period,
+                action=action,
+                details__request_id=key,
+            ).first()
+            if existing:
+                require(
+                    existing.target == request.data.get("batch")
+                    and all(
+                        existing.details[k] == request.data.get(k)
+                        for k in ("operation", "quantity")
+                    ),
+                    "شناسه تکراری است",
+                )
+                return Response(existing.details)
+        response = self.apply(request, shop, action, log)
+        if action == "inventory":
+            log.details["request_id"] = key
+        if response.status_code < 300:
+            log.save()
+        return response
+
+    def apply(self, request, shop, action, log):
         now = timezone.now()
+        if action == "inventory_mode" and shop.kind != "subsidized":
+            shop.shared_stock = s.BooleanField().run_validation(
+                request.data.get("shared")
+            )
+            shop.save(update_fields=["shared_stock"])
+            log.details = {"shared": shop.shared_stock}
+            return Response({"ok": True})
+        if action == "inventory" and shop.kind != "subsidized":
+            batch = get_object_or_404(
+                Batch.objects.select_for_update(),
+                product__business=shop,
+                pk=s.IntegerField(min_value=1).run_validation(
+                    request.data.get("batch")
+                ),
+            )
+            quantity = s.IntegerField(min_value=1, max_value=10000).run_validation(
+                request.data.get("quantity")
+            )
+            operation = s.ChoiceField(
+                choices=["sale", "to_online", "to_walk_in"]
+            ).run_validation(request.data.get("operation"))
+            require(
+                batch.baked <= now and batch.fresh_until > now,
+                "مهلت تازگی این پخت گذشته است",
+            )
+            require(
+                operation == "sale" or not batch.shared, "این پخت موجودی مشترک دارد"
+            )
+            from_online = batch.shared or operation == "to_walk_in"
+            require(
+                quantity <= (batch.available if from_online else batch.walk_in),
+                "موجودی آزاد کافی نیست",
+            )
+            if from_online:
+                batch.available -= quantity
+            else:
+                batch.walk_in -= quantity
+            if operation == "sale":
+                batch.sold += quantity
+            elif from_online:
+                batch.walk_in += quantity
+            else:
+                batch.available += quantity
+            batch.save()
+            log.target = batch.pk
+            log.details = dict(
+                operation=operation,
+                quantity=quantity,
+                available=batch.available,
+                walk_in=batch.walk_in,
+                sold=batch.sold,
+            )
+            return Response(log.details)
         if action == "coverage" and shop.kind != "subsidized":
             from .location import Coverage
 
@@ -235,7 +321,11 @@ class Manage(APIView):
                     product.bread_type == data.validated_data["bread_type"],
                     "نوع نان دارای سابقه را نمی‌توان تغییر داد",
                 )
-            data.save(business=shop)
+            saved = data.save(business=shop)
+            log.target = saved.pk
+            log.details = dict(
+                price=saved.price, active=saved.active, units=saved.units
+            )
         elif action == "batches" and shop.kind != "subsidized":
             data = BatchInput(data=request.data)
             data.is_valid(raise_exception=True)
@@ -243,15 +333,35 @@ class Manage(APIView):
             product = get_object_or_404(
                 Product, pk=info["product"], business=shop, active=True
             )
+            baked = info.get("baked", now)
+            fresh_until = baked + timedelta(minutes=info["minutes"])
+            produced = info.get("produced", info["available"])
             require(
-                info["minutes"] > shop.response_minutes,
-                "زمان تازگی از مهلت پذیرش کمتر است",
+                produced > 0
+                and info["available"] <= produced
+                and (not shop.shared_stock or info["available"] == produced),
+                "سهم آنلاین با تعداد پخت همخوانی ندارد",
             )
-            Batch.objects.create(
+            require(
+                baked <= now
+                and fresh_until > now + timedelta(minutes=shop.response_minutes),
+                "زمان پخت یا مهلت تازگی معتبر نیست",
+            )
+            batch = Batch.objects.create(
                 product=product,
-                baked=now,
-                fresh_until=now + timedelta(minutes=info["minutes"]),
+                baked=baked,
+                fresh_until=fresh_until,
                 available=info["available"],
+                produced=produced,
+                walk_in=produced - info["available"],
+                shared=shop.shared_stock,
+            )
+            log.target = batch.pk
+            log.details = dict(
+                produced=produced,
+                available=batch.available,
+                walk_in=batch.walk_in,
+                shared=batch.shared,
             )
         elif action == "windows" and shop.kind == "subsidized":
             require(

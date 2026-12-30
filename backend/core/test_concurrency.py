@@ -78,3 +78,59 @@ class LastUnitTests(TransactionTestCase):
         self.assertEqual(
             list(window.pools.order_by("pk").values_list("used", flat=True)), [1, 0]
         )
+
+    def test_walk_in_against_checkout(self):
+        from rest_framework.test import APIClient
+
+        from .models import Membership
+
+        now = timezone.now()
+        owner, buyer = [User.objects.create_user(name) for name in ("owner", "buyer")]
+        shop = Business.objects.create(kind="home", approved=True)
+        Membership.objects.create(user=owner, role="owner", business=shop)
+        product = Product.objects.create(business=shop, price=10)
+        batch = Batch.objects.create(
+            product=product,
+            baked=now,
+            fresh_until=now + timedelta(hours=1),
+            shared=True,
+            produced=1,
+            available=1,
+        )
+        barrier = Barrier(2)
+
+        def attempt(sale):
+            try:
+                client = APIClient()
+                client.force_authenticate(owner if sale else buyer)
+                barrier.wait(timeout=10)
+                if sale:
+                    return client.post(
+                        f"/api/v1/seller/{shop.pk}/inventory",
+                        dict(
+                            request_id=str(uuid4()),
+                            batch=batch.pk,
+                            operation="sale",
+                            quantity=1,
+                        ),
+                        format="json",
+                    ).status_code
+                return client.post(
+                    "/api/v1/purchases",
+                    dict(
+                        business=shop.pk,
+                        request_id=str(uuid4()),
+                        items=[dict(product=product.pk, quantity=1)],
+                        total=10,
+                    ),
+                    format="json",
+                ).status_code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            codes = list(pool.map(attempt, [True, False]))
+        self.assertIn(codes, ([200, 409], [409, 201]))
+        batch.refresh_from_db()
+        self.assertEqual(batch.available, 0)
+        self.assertEqual(batch.sold + Purchase.objects.count(), 1)

@@ -44,6 +44,7 @@ from .models import (
     ReplyRevision,
     Review,
     ReviewRevision,
+    SellerChange,
     Shift,
     Shortfall,
     StaffEvent,
@@ -93,6 +94,7 @@ site.register(TOTPDevice)
 @admin.register(Business, site=site)
 class BusinessAdmin(admin.ModelAdmin):
     readonly_fields = (
+        "shared_stock",
         "minimum",
         "visibility",
         "separate_pickup",
@@ -792,3 +794,9 @@ class AppealAdmin(admin.ModelAdmin):
             review.save(update_fields=["published", "invalid", "first_publication"])
         super().save_model(request, obj, form, change)
         customer_notice(review.purchase, request.user, "moderation_result")
+
+
+@admin.register(SellerChange, site=site)
+class ChangeHistory(History):
+    list_display = ("business", "period", "actor", "action", "target", "at")
+    list_filter = ("business", "action")

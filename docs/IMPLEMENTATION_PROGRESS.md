@@ -56,6 +56,10 @@ Migration 0030 records the resource choices and original plan, shifts following 
 
 Migration 0031 adds reasoned moderation of buyer evaluations, one extra text-only correction, a seven-day appeal and a senior-only exception with justification. Active staff with confirmed MFA and appeal permission count as available reviewers. Self-reviews are separately filterable. PostgreSQL 83 passed, SQLite 80 passed with 3 lock skips, Flutter 10 passed and analysis clean. Seller reply appeals and abuse monitoring still need work.
 
+## P1 inventory channels (0032)
+
+New batches record production, completion, channel split and walk-in sales. Legacy production totals remain unknown. Seller changes record actor and period. PostgreSQL passed 85 tests including competing online and walk-in demand. SQLite passed 81 with 4 lock tests skipped. Dart analysis clean and Flutter passed 10. Physical seller entry and network failure recovery remain unverified.
+
 ## Earlier P1.2 delivery coverage
 
 The controlled-test increment for D105–110 is complete through migration 0021. The wider P1.2 gate remains open. Work resumed from f1c4909 with migration 0020 already committed and an otherwise clean tree.

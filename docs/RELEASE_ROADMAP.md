@@ -116,6 +116,8 @@ D100 buffer and resource switching have regression coverage. Verify cross-slot r
 
 D65–68 buyer moderation tests cover text-only scope, non-renewal, appeal expiry, restoration and independent review. Validate reviewer staffing and retention before handling real cases.
 
+D86–87 channel accounting tested under competing demand on PostgreSQL. Reconcile physical counts during the pilot.
+
 ## P2 — Release qualification
 
 | Gate | Required evidence |

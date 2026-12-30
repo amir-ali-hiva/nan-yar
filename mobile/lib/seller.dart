@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
+import 'package:uuid/uuid.dart';
 import 'ui.dart';
 
 Future<Json?> collect(
@@ -59,6 +60,8 @@ Future<Json?> collect(
                                                 'extra_minutes',
                                                 'buffer_minutes',
                                                 'transport_minutes',
+                                                'available',
+                                                'age',
                                                 'minimum',
                                                 'prepare_minutes'
                                               }.contains(entry.key)
@@ -201,14 +204,47 @@ class ShopControls extends StatelessWidget {
     }
 
     Future<void> batch(Json p) async {
+      final shared = shop['shared_stock'] == true;
       final data = await collect(context, 'پخت تازه • ${p["name"]}', {
-        'available': 'تعداد سهم آنلاین',
-        'minutes': 'مهلت تازگی از اکنون (دقیقه)'
+        'produced': 'تعداد کل پخت',
+        if (!shared) 'available': 'تعداد سهم آنلاین',
+        'age': 'چند دقیقه از پایان پخت گذشته؟',
+        'minutes': 'مهلت تازگی از زمان پخت (دقیقه)'
       }, numeric: {
         'available',
+        'produced',
+        'age',
         'minutes'
+      }, initial: {
+        'age': 0
       });
-      if (data != null) await submit('batches', {...data, 'product': p['id']});
+      if (data == null) return;
+      final int age = data.remove('age');
+      if (age > 0 && age <= 1440)
+        data['baked'] = DateTime.now()
+            .toUtc()
+            .subtract(Duration(minutes: age))
+            .toIso8601String();
+      if (age > 1440) {
+        if (context.mounted)
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('مهلت این پخت گذشته است')));
+        return;
+      }
+      if (shared) data['available'] = data['produced'];
+      await submit('batches', {...data, 'product': p['id']});
+    }
+
+    Future<void> inventory(Json batch, String operation, String label) async {
+      final data = await collect(context, label, {'quantity': 'تعداد'},
+          numeric: {'quantity'});
+      if (data != null)
+        await submit('inventory', {
+          'batch': batch['id'],
+          'operation': operation,
+          ...data,
+          'request_id': const Uuid().v4()
+        });
     }
 
     Future<bool> choosePools(Json data, int total) async {
@@ -434,6 +470,29 @@ class ShopControls extends StatelessWidget {
                     {...form, 'preorder': shop['fulfillment']['preorder']});
             },
             child: const Text('زمان آماده‌سازی و پاسخ')),
+        SwitchListTile(
+            title: const Text('موجودی مشترک حضوری و آنلاین'),
+            subtitle: const Text('فقط برای پخت‌های جدید'),
+            value: shop['shared_stock'] == true,
+            onChanged: (v) => submit('inventory_mode', {'shared': v})),
+        for (final b in shop['batches'] ?? [])
+          ExpansionTile(
+              title: Text('${b["product__name"]} • پخت ${when(b["baked"])}'),
+              subtitle: Text(
+                  '${b["shared"] ? "مشترک" : "آنلاین"} ${fa(b["available"])} • حضوری جدا ${fa(b["walk_in"])} • فروش حضوری ${fa(b["sold"])}'),
+              children: [
+                Text('مهلت تازگی • ${when(b["fresh_until"])}'),
+                Wrap(children: [
+                  for (final entry in {
+                    'sale': 'فروش حضوری',
+                    if (!b['shared']) 'to_online': 'انتقال به آنلاین',
+                    if (!b['shared']) 'to_walk_in': 'انتقال به حضوری'
+                  }.entries)
+                    TextButton(
+                        onPressed: () => inventory(b, entry.key, entry.value),
+                        child: Text(entry.value))
+                ])
+              ]),
         TextButton(
             onPressed: production, child: const Text('افزودن شیفت تولید')),
         if (shop['privacy'] != null)

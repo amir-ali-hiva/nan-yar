@@ -143,6 +143,7 @@ class Business(m.Model):
         default=8, validators=[MinValueValidator(6), MaxValueValidator(10)]
     )
     prepare_minutes = m.PositiveSmallIntegerField(default=0)
+    shared_stock = m.BooleanField(default=False)
     minimum = m.PositiveBigIntegerField(default=0)
     preorder = m.BooleanField(default=False)
     buffer_minutes = m.PositiveSmallIntegerField(default=15)
@@ -260,6 +261,10 @@ class Window(m.Model):
 
 
 class Batch(m.Model):
+    shared = m.BooleanField(default=False)
+    produced = m.PositiveIntegerField(null=True)
+    walk_in = m.PositiveIntegerField(default=0)
+    sold = m.PositiveIntegerField(default=0)
     product = m.ForeignKey(Product, m.PROTECT, related_name="batches")
     baked = m.DateTimeField()
     fresh_until = m.DateTimeField(db_index=True)
@@ -268,8 +273,16 @@ class Batch(m.Model):
     class Meta:
         constraints = [
             m.CheckConstraint(
+                condition=Q(shared=False) | Q(walk_in=0), name="shared_has_one_stock"
+            ),
+            m.CheckConstraint(
+                condition=Q(produced=None)
+                | Q(produced__gte=F("available") + F("walk_in") + F("sold")),
+                name="batch_balance",
+            ),
+            m.CheckConstraint(
                 condition=Q(fresh_until__gt=F("baked")), name="fresh_after_baking"
-            )
+            ),
         ]
 
 
@@ -912,3 +925,13 @@ class ModerationAppeal(m.Model):
         permissions = [
             ("senior_moderation", "May handle a justified exceptional self-review")
         ]
+
+
+class SellerChange(m.Model):
+    business = m.ForeignKey(Business, m.PROTECT)
+    actor = m.ForeignKey(User, m.PROTECT)
+    period = m.PositiveIntegerField()
+    action = m.CharField(max_length=32)
+    at = m.DateTimeField(auto_now_add=True)
+    target = m.PositiveBigIntegerField(null=True)
+    details = m.JSONField(default=dict)

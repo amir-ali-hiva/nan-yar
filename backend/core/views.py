@@ -654,6 +654,26 @@ class Dashboard(APIView):
                     business=m.business_id,
                     period=m.business.period,
                     kind=m.business.kind,
+                    shared_stock=m.business.shared_stock,
+                    batches=list(
+                        Batch.objects.filter(
+                            product__business=m.business, fresh_until__gt=timezone.now()
+                        )
+                        .filter(Q(available__gt=0) | Q(walk_in__gt=0))
+                        .order_by("fresh_until")
+                        .values(
+                            "id",
+                            "product__name",
+                            "shared",
+                            "available",
+                            "walk_in",
+                            "sold",
+                            "baked",
+                            "fresh_until",
+                        )
+                    )
+                    if m.role != "operator"
+                    else [],
                     zones=list(m.business.zones.values("area", "fee")),
                     paused=m.business.paused,
                     products=list(

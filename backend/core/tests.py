@@ -1355,6 +1355,50 @@ class WorkflowTests(APITestCase):
             self.change(update, "delay_cancel", reason="Late").status_code, 409
         )
 
+    def test_batch_channels_and_retry(self):
+        from .models import SellerChange
+
+        row = self.post().data
+        self.client.force_authenticate(self.owner)
+        path = f"/api/v1/seller/{self.shop.pk}/"
+
+        def send(action, data):
+            return self.client.post(path + action, data, format="json")
+
+        payload = dict(
+            batch=self.batch.pk,
+            quantity=3,
+            operation="to_walk_in",
+            request_id=str(uuid4()),
+        )
+        self.assertEqual(send("inventory", payload).status_code, 409)
+        payload["quantity"] = 2
+        for _ in range(2):
+            self.assertEqual(send("inventory", payload).data["walk_in"], 2)
+        self.assertEqual(SellerChange.objects.count(), 1)
+        payload.update(operation="sale", quantity=1)
+        self.assertEqual(send("inventory", payload).status_code, 409)
+        payload.update(request_id=str(uuid4()))
+        self.assertEqual(send("inventory", payload).data["sold"], 1)
+        self.change(row, "reject")
+        self.batch.refresh_from_db()
+        self.assertEqual(
+            (self.batch.available, self.batch.walk_in, self.batch.sold), (3, 1, 1)
+        )
+        send("inventory_mode", {"shared": True})
+        data = dict(
+            product=self.p.pk,
+            available=4,
+            produced=4,
+            minutes=60,
+            baked=(self.now - timedelta(minutes=2)).isoformat(),
+        )
+        self.assertEqual(send("batches", data).status_code, 200)
+        new = Batch.objects.latest("pk")
+        self.assertEqual(new.fresh_until, new.baked + timedelta(minutes=60))
+        payload.update(request_id=str(uuid4()), batch=new.pk)
+        self.assertEqual(send("inventory", payload).data["available"], 3)
+
     def test_delivery_transport_freshness(self):
         self.shop.city = "City"
         self.shop.save()

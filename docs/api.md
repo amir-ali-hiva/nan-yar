@@ -89,3 +89,5 @@ Versioned purchase actions accept timing_proposed or arrival_update with reason 
 Products accept alternatives as an array of compatible resource names. Supply resource when starting work. The server checks availability under the business lock and keeps original_start. A buffer shift is internal and does not change the buyer promise.
 
 POST `moderation/{decision}` with action correct or appeal and text. Customer history returns decisions and eligibility on each review. The MFA console requires a rejection category. Only the senior_moderation permission can permit a justified self-review when no other enabled MFA reviewer has change_moderationappeal. Filter moderation appeals by self_review for audit.
+
+Seller actions `inventory_mode` (shared boolean for future batches), `batches` (product, available online, minutes, optional produced and baked timestamp) and `inventory` (batch, operation sale/to_online/to_walk_in, quantity, UUID request_id) require owner or manager. Retry the same inventory intent with the same UUID. Separate stock is the default. Transfers only use uncommitted stock.
