@@ -140,6 +140,7 @@ class PaymentPanel extends StatelessWidget {
       if (receipt['corrections'].isNotEmpty)
         Text('رسید اولیه: ${money(receipt["original"])}'),
       for (final c in receipt['corrections']) ...[
+        if (c['courier_request'] == true) const Text('درخواست اصلاح پیک'),
         Text('${money(c["before"])} ← ${money(c["amount"])} • ${c["reason"]}'),
         Text(labels['finance_${c["status"]}'] ?? 'در انتظار بررسی'),
         if (c['issued'] != null) Text(when(c['issued'])),

@@ -79,3 +79,5 @@ Run `expire` to create due notices and queue deliveries. The local-only `simulat
 GET `seller/{business}/report` returns current management totals, a staff or courier grant ID breakdown and previous management aggregates. Reported includes adjustments. Pending correction is an overlapping subtotal. Refunds are separate. Receipt original_confirmed preserves the original confirmation when the adjusted amount differs.
 
 POST `purchases/{id}/payment/request_refund` with amount, reason and request_id. Use the refund id with `accept_refund`, `offer_refund` (lower amount), `accept_offer` or `escalate_refund` (reason). The seller response window is 48 hours after creation. Review pauses ordinary actions. The MFA console records findings and notifies both parties. `reported` and `confirmed` still require separate actions. Run `expire` at least once a minute.
+
+After handover the verified collector can POST `grant`, `amount` and `reason` to `/courier/collection/correct/` in the same browser session until grant expiry. This endpoint provides no destination and creates a seller-review request. The original amount is unchanged pending approval.

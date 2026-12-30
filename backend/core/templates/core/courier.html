@@ -4,7 +4,16 @@
 <title>تحویل نان‌یار</title>
 <style>body{background:#fff8ea;color:#492609;font:17px/1.9 Tahoma,sans-serif;margin:8vw auto;padding:16px;max-width:440px}main{background:white;border-radius:20px;padding:24px}input,select,button{box-sizing:border-box;font:inherit;width:100%;margin:8px 0;padding:10px;border-radius:12px;border:1px solid #e6c399}button{background:#733a11;color:white}strong{color:#973210}</style>
 <main><h1>نان‌یار • تحویل</h1>
-{% if collect_only %}
+{% if correction_sent %}درخواست اصلاح ثبت شد و باید توسط فروشگاه بررسی شود.
+{% elif correction %}
+<p>گزارش دریافت وجه ثبت شد. در صورت مغایرت تا پایان مهلت پیک درخواست اصلاح دهید.</p>
+<details><summary>درخواست اصلاح مبلغ</summary>
+<form method="post" action="/courier/collection/correct/">{% csrf_token %}
+<input type="hidden" name="grant" value="{{ correction }}">
+<label>مبلغ صحیح به تومان<input name="amount" type="number" min="0" required></label>
+<label>علت بدون اطلاعات بانکی<input name="reason" maxlength="500" required></label>
+<button>درخواست بررسی</button></form></details>
+{% elif collect_only %}
 <p>{% if reported %}گزارش تحویل ثبت شد.{% else %}تحویل ثبت شد.{% endif %}</p>
 <p>مبلغ سفارش {{ total }} تومان</p>
 <form method="post" action="/courier/collection/record/">{% csrf_token %}

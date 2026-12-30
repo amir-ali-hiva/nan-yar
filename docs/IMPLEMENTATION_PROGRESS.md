@@ -4,7 +4,7 @@ Baseline [audit](AUDIT.md) and [roadmap](RELEASE_ROADMAP.md). Implementation app
 
 ## Current milestone — P1 shared services and business workflows
 
-Through migration 0025 the controlled-test implementation includes support grants, session revocation, independent lines, reservation cutoffs and local notification processing. Gate A and Gate B are still open. Android tools, staging push, pilot parameters, and historical retention remain unresolved. D127 was subsequently approved by the owner. Historical notes below describe their respective commits.
+Through migration 0027 the controlled-test implementation includes support grants, session revocation, independent lines, reservation cutoffs and local notification processing. Gate A and Gate B are still open. Android tools, staging push, pilot parameters, and historical retention remain unresolved. D127 was subsequently approved by the owner. Historical notes below describe their respective commits.
 
 ## Session revocation
 
@@ -33,6 +33,10 @@ D43, D50 and D120 owner and manager reporting now separates original confirmatio
 ## P1.5 approved decision 127
 
 Migration 0026 retains legacy external obligations and adds buyer requests, lower offers, explicit acceptance and support referrals. PostgreSQL 71 passed, SQLite 68 passed and 3 locking skips, Flutter 10 passed including buyer-only counteroffer acceptance, Dart analysis clean. A separate MFA support form regression passed on SQLite. Support findings resume the parties’ workflow without attributing a payment to the buyer. No banking integration.
+
+## P1.5 courier correction requests
+
+Migration 0027 enforces one requester identity per correction. Verified separate collection, isolated session, mismatched grant denial, replay denial, seller review and preservation of the original receipt. PostgreSQL 72 passed, SQLite 69 passed with three lock skips, Flutter 10 passed and Dart analysis clean. Physical courier browser testing remains open.
 
 ## Earlier P1.2 delivery coverage
 

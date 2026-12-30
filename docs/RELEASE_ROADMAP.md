@@ -106,6 +106,8 @@ P1.5 reports reconcile approved corrections and separate previous management. Fi
 
 D127 checks include a duplicate request, direct agreement, lower offer, explicit acceptance, referral by either participant, exact timeout, repeated sweeps and the separation between support findings and money received.
 
+P1.5 courier corrections use a payment-only session after handover. Browser and expiry qualification remain open.
+
 ## P2 — Release qualification
 
 | Gate | Required evidence |

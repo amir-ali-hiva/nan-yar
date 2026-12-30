@@ -218,6 +218,9 @@ def closed(request, order, grant, **context):
         request.session["collection_grant"] = grant.pk
         context["collect_only"] = True
         context["total"] = order.total
+    elif order.receipt.courier_id == grant.pk:
+        request.session["correction_grant"] = grant.pk
+        context["correction"] = grant.pk
     return render(request, "core/courier.html", context)
 
 
@@ -254,4 +257,50 @@ def collection(request):
     if response.status_code != 302:
         return response
     request.session.pop("collection_grant", None)
-    return render(request, "core/courier.html", {"done": True})
+    return closed(request, order, grant, done=True)
+
+
+@never_cache
+@require_http_methods(["POST"])
+@transaction.atomic
+def correct_collection(request):
+    from .models import Correction
+    from .payments import effective, notify
+
+    grant_id = request.session.get("correction_grant")
+    if grant_id is None or request.POST.get("grant") != str(grant_id):
+        return HttpResponse(status=404)
+    grant = get_object_or_404(
+        CourierGrant, pk=grant_id, revoked=True, expires__gt=timezone.now()
+    )
+    order = get_object_or_404(
+        Purchase.objects.select_for_update(),
+        pk=grant.purchase_id,
+        business__approved=True,
+    )
+    receipt = get_object_or_404(
+        Receipt.objects.select_for_update(), courier=grant, purchase=order
+    )
+    amount = s.IntegerField(min_value=0, max_value=10**11)
+    reason = s.CharField(max_length=500)
+    try:
+        proposed = amount.run_validation(request.POST.get("amount"))
+        explanation = reason.run_validation(request.POST.get("reason"))
+    except s.ValidationError:
+        return HttpResponse(status=400)
+    before = effective(receipt)
+    if before == proposed or receipt.corrections.filter(resolved=None).exists():
+        return HttpResponse(status=409)
+    change = Correction.objects.create(
+        receipt=receipt,
+        courier=grant,
+        before=before,
+        proposed=proposed,
+        reason=explanation,
+        status="seller",
+    )
+    change.notice = notify(receipt, None, "correct")
+    change.save(update_fields=["notice"])
+    CourierActivity.objects.create(grant=grant, action="request_correction")
+    request.session.pop("correction_grant", None)
+    return render(request, "core/courier.html", {"correction_sent": True})

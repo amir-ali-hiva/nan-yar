@@ -554,7 +554,8 @@ class Shortfall(m.Model):
 
 class Correction(m.Model):
     receipt = m.ForeignKey(Receipt, m.PROTECT, related_name="corrections")
-    requester = m.ForeignKey(User, m.PROTECT, related_name="+")
+    requester = m.ForeignKey(User, m.PROTECT, related_name="+", null=True)
+    courier = m.ForeignKey(CourierGrant, m.PROTECT, null=True)
     before = m.PositiveBigIntegerField()
     proposed = m.PositiveBigIntegerField()
     reason = m.CharField(max_length=500)
@@ -573,7 +574,14 @@ class Correction(m.Model):
                 fields=["receipt"],
                 condition=Q(resolved=None),
                 name="one_active_correction",
-            )
+            ),
+            m.CheckConstraint(
+                condition=(
+                    Q(requester__isnull=False, courier__isnull=True)
+                    | Q(requester__isnull=True, courier__isnull=False)
+                ),
+                name="single_correction_actor",
+            ),
         ]
 
 

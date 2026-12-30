@@ -1192,6 +1192,30 @@ class WorkflowTests(APITestCase):
         self.assertNotContains(browser.post(path, data), "Door17")
         self.assertEqual(Purchase.objects.get().receipt.amount, 27)
         self.assertEqual(browser.post(path, data).status_code, 404)
+        from .models import Correction
+
+        receipt = Purchase.objects.get().receipt
+        correction = "/courier/collection/correct/"
+        form = dict(grant=receipt.courier_id, amount=28, reason="Count")
+        self.assertEqual(Client().post(correction, form).status_code, 404)
+        self.assertEqual(
+            browser.post(correction, {**form, "grant": 0}).status_code, 404
+        )
+        self.assertNotContains(browser.post(correction, form), "Door17")
+        self.assertEqual(browser.post(correction, form).status_code, 404)
+        change = Correction.objects.get()
+        self.assertEqual(change.courier_id, receipt.courier_id)
+        self.assertIsNone(change.requester_id)
+        self.assertEqual(change.status, "seller")
+        self.client.force_authenticate(self.owner)
+        decision = self.client.post(
+            f"/api/v1/purchases/{row['id']}/payment/approve_correction",
+            dict(id=change.pk),
+            format="json",
+        )
+        self.assertEqual(decision.data["amount"], 28)
+        receipt.refresh_from_db()
+        self.assertEqual(receipt.amount, 27)
 
     def test_ownership_switch_is_atomic_and_history_is_private(self):
         from .models import Review, Transfer

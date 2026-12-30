@@ -109,6 +109,7 @@ def support_decide(pk, actor, approve):
         change.status != "support"
         or not change.decision.strip()
         or actor.pk == change.requester_id
+        or (change.courier_id and actor.username == change.courier.phone)
     ):
         return False
     change.support = actor
@@ -313,9 +314,13 @@ def finance(item, user, action, data):
         )
         if escalate(change, now):
             return receipt
-        if change.requester_id == user.pk or not (
-            (customer and change.status == "customer")
-            or (role in ("owner", "manager") and change.status == "seller")
+        if (
+            change.requester_id == user.pk
+            or (change.courier_id and change.courier.phone == user.username)
+            or not (
+                (customer and change.status == "customer")
+                or (role in ("owner", "manager") and change.status == "seller")
+            )
         ):
             raise PermissionDenied()
         change.reviewer = user
@@ -392,6 +397,7 @@ def receipt_view(receipt):
             dict(
                 id=c.pk,
                 before=c.before,
+                courier_request=bool(c.courier_id),
                 amount=c.proposed,
                 status=c.status,
                 opened=c.opened,
