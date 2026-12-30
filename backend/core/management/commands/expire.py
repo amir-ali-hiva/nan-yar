@@ -9,7 +9,7 @@ from core.models import (
     Session,
     StockReview,
 )
-from core.workflow import expire, flag_quality, timeout_cancel
+from core.workflow import expire, flag_quality, process_attendance, timeout_cancel
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
@@ -18,6 +18,7 @@ from django.utils import timezone
 class Command(BaseCommand):
     def handle(self, *args, **kwargs):
         now = timezone.now()
+        process_attendance(now)
         due = Purchase.objects.filter(
             state__in=["pending", "reserved"], deadline__lte=now
         )

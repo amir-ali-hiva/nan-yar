@@ -531,3 +531,78 @@ class WorkflowTests(APITestCase):
         self.assertNotContains(result, "Door17")
         self.assertEqual(browser.get(path).status_code, 404)
         self.assertIsNotNone(HandoverCase.objects.get().courier_id)
+
+    def booking(self):
+        self.shop.kind = "subsidized"
+        self.shop.save()
+        slot = Window.objects.create(
+            business=self.shop,
+            start=self.now + timedelta(hours=1),
+            end=self.now + timedelta(hours=2),
+            capacity=10,
+        )
+        self.data["window"] = slot.pk
+        return self.post().data
+
+    def test_partial_and_single_compensation(self):
+        from .models import BookingPolicy, Entitlement
+
+        BookingPolicy.objects.create(daily_count=1, daily_loaves=3)
+        row = self.booking()
+        slot = Window.objects.get()
+        Window.objects.update(start=self.now)
+        self.client.force_authenticate(self.owner)
+        arrived = self.change(row, "checkin", code=row["code"]).data
+        delivery = {str(row["items"][0]["line"]): 1}
+        completed = self.change(
+            arrived, "shortfall", reason="Batch lost", delivered=delivery
+        ).data
+        self.assertEqual(completed["total"], 10)
+        credit = Entitlement.objects.get()
+        self.client.force_authenticate(self.customer)
+        Window.objects.update(start=slot.start)
+        self.data.update(entitlement=credit.pk, request_id=str(uuid4()))
+        self.assertEqual(self.post().status_code, 409)
+        self.data["items"][0]["quantity"] = 2
+        self.data["total"] = 20
+        row = self.post().data
+        self.assertTrue(Entitlement.objects.get().consumed)
+        self.client.force_authenticate(self.owner)
+        Window.objects.update(start=self.now)
+        arrived = self.change(row, "checkin", code=row["code"]).data
+        result = self.change(
+            arrived,
+            "shortfall",
+            reason="Loss",
+            delivered={str(row["items"][0]["line"]): 1},
+        )
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(Entitlement.objects.count(), 1)
+
+    def test_unseen_report_and_appeal(self):
+        from .models import AttendanceCase
+        from .workflow import decide_attendance
+
+        self.booking()
+        Purchase.objects.update(deadline=self.now)
+        call_command("expire")
+        self.client.force_authenticate(self.owner)
+        row = self.client.get("/api/v1/seller").data[0]["purchases"][0]
+        reported = self.change(row, "report_absence", reason="No arrival").data
+        self.assertEqual(reported["state"], "reported")
+        AttendanceCase.objects.update(reported=self.now - timedelta(hours=49))
+        from .models import Notice
+
+        Notice.objects.filter(event__action="reported").update(viewed_at=self.now)
+        call_command("expire")
+        self.client.force_authenticate(self.customer)
+        row = self.client.get("/api/v1/purchases").data[0]
+        self.assertEqual(row["state"], "referred")
+        self.assertEqual(
+            self.change(row, "appeal", reason="I arrived").data["state"], "appealed"
+        )
+        AttendanceCase.objects.update(decision="Verified")
+        reviewer = User.objects.create_superuser("reviewer")
+        self.assertTrue(decide_attendance(row["id"], reviewer, True))
+        self.assertFalse(Purchase.objects.get().counts_quota)
+        self.assertFalse(decide_attendance(row["id"], reviewer, True))

@@ -263,7 +263,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       }
       total += chosen['fee'] as int;
     }
+    int? credit;
+    if (reservation && (profile?['entitlements'] ?? []).isNotEmpty) {
+      if (!mounted) return;
+      credit = await showDialog<int>(
+          context: context,
+          builder: (c) =>
+              SimpleDialog(title: const Text('سهمیه رزرو'), children: [
+                SimpleDialogOption(
+                    onPressed: () => Navigator.pop(c, 0),
+                    child: const Text('سهمیه عادی')),
+                for (final e in profile!['entitlements'])
+                  SimpleDialogOption(
+                      onPressed: () => Navigator.pop(c, e['id']),
+                      child: Text(
+                          '${e["quantities"].isEmpty ? "اعتبار اعتراض" : "جبران کسری • باقیمانده انتخاب‌نشده از بین می‌رود"} • تا ${when(e["expires"] + "T00:00:00+03:30").split("·").first}')),
+              ]));
+      if (credit == null) return;
+    }
     final payload = <String, dynamic>{
+      if (credit != null && credit > 0) 'entitlement': credit,
       'business': id,
       'total': total,
       if (reservation) 'window': slots[id],
@@ -409,7 +428,32 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       'version': order['version'],
       'action': action
     };
+    if (['shortfall', 'report_absence', 'appeal'].contains(action)) {
+      final reason = await ask(context, labels[action]!,
+          numeric: false, hint: 'شرح و علت را ثبت کنید');
+      if (reason == null || reason.isEmpty) return;
+      data['reason'] = reason;
+      if (action == 'shortfall') {
+        final counts = <String, int>{};
+        for (final line in order['items']) {
+          if (!mounted) return;
+          final value = await ask(context, 'تعداد تحویلی ${line["name"]}',
+              initial: line['quantity'].toString());
+          if (value == null) return;
+          final n = int.tryParse(latin(value));
+          if (n == null || n < 0 || n > line['quantity']) {
+            if (mounted)
+              ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('تعداد معتبر نیست')));
+            return;
+          }
+          counts[line['line'].toString()] = n;
+        }
+        data['delivered'] = counts;
+      }
+    }
     if (action == 'unconfirmed') {
+      if (!mounted) return;
       final reason = await ask(context, 'علت تحویل بدون کد',
           numeric: false, hint: 'این گزارش دسترسی به مقصد را پایان می‌دهد.');
       if (reason == null || reason.isEmpty) return;
@@ -559,11 +603,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             : state == 'unconfirmed'
                 ? ['confirm_delivery', 'dispute_delivery']
                 : state == 'reserved'
-                    ? ['move', 'cancel']
-                    : ['pending', 'accepted', 'preparing', 'ready']
-                            .contains(state)
-                        ? ['cancel']
-                        : <String>[];
+                    ? [if (row['can_move'] == true) 'move', 'cancel']
+                    : ['reported', 'referred'].contains(state)
+                        ? ['appeal']
+                        : ['pending', 'accepted', 'preparing', 'ready']
+                                .contains(state)
+                            ? ['cancel']
+                            : <String>[];
     return Card(
         child: Padding(
             padding: const EdgeInsets.all(16),
@@ -582,19 +628,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     absorbing: busy, child: Assignment(row, shop, changeStaff)),
               if (pendingCancel)
                 const Text('درخواست لغو در انتظار پاسخ فروشنده'),
+              if (row['shortfall'] != null)
+                Text('علت کسری: ${row["shortfall"]}'),
+              if (row['absence_reason'] != null)
+                Text('گزارش غیبت: ${row["absence_reason"]}'),
               if (row['quality_issue'] == true)
                 const Text(
                     'مهلت تازگی گذشته است. پیش از تحویل با پشتیبانی هماهنگ کنید.'),
               if (row['free_until'] != null &&
-                  ['pending', 'accepted', 'preparing', 'ready'].contains(state))
+                  ['reserved', 'pending', 'accepted', 'preparing', 'ready']
+                      .contains(state))
                 Text('مهلت لغو آزاد تا ${when(row["free_until"])}'),
               if (seller && row['reconcile'] == true)
                 TextButton(
                     onPressed: busy ? null : () => reconcile(row),
                     child: const Text('بررسی موجودی و ضایعات')),
               if (row["start"] != null) Text(when(row["start"])),
+              if (row["end"] != null) Text("پایان بازه: ${when(row['end'])}"),
               for (final line in row['items'])
-                Text('${line["name"]} × ${fa(line["quantity"])}'),
+                Text(
+                    '${line["name"]} × ${fa(line["quantity"])} ${line["delivered"] == null ? "" : "• تحویلی ${fa(line['delivered'])}"}'),
               Text(money(row['total'])),
               if (row['area'] != '')
                 Text('ارسال به ${row["area"]} • کرایه ${money(row["fee"])}'),

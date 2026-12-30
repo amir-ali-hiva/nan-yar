@@ -23,6 +23,13 @@ class BookingPolicy(m.Model):
     )
     staff_limit = m.PositiveSmallIntegerField(default=3)
     owner_limit = m.PositiveSmallIntegerField(default=1)
+    appeal_hours = m.PositiveSmallIntegerField(
+        default=24, validators=[MinValueValidator(1)]
+    )
+    unseen_hours = m.PositiveSmallIntegerField(
+        default=48, validators=[MinValueValidator(1)]
+    )
+    credit_days = m.PositiveSmallIntegerField(default=7)
     moves = m.PositiveSmallIntegerField(default=2)
 
     @classmethod
@@ -85,7 +92,16 @@ class Membership(m.Model):
         ]
 
 
+class BreadType(m.Model):
+    name = m.CharField(max_length=100, unique=True)
+    daily_limit = m.PositiveSmallIntegerField(null=True, blank=True)
+
+    def __str__(self):
+        return self.name
+
+
 class Product(m.Model):
+    bread_type = m.ForeignKey(BreadType, m.PROTECT, null=True, blank=True)
     business = m.ForeignKey(Business, m.PROTECT, related_name="products")
     name = m.CharField(max_length=100)
     description = m.TextField(blank=True)
@@ -183,6 +199,9 @@ class Purchase(m.Model):
     failures = m.PositiveSmallIntegerField(default=0)
     blocked_until = m.DateTimeField(null=True)
     changes = m.PositiveSmallIntegerField(default=0)
+    entitlement = m.ForeignKey(
+        "Entitlement", m.PROTECT, null=True, related_name="bookings"
+    )
     operator = m.ForeignKey(
         Membership, m.PROTECT, null=True, related_name="assignments"
     )
@@ -222,6 +241,8 @@ class Line(m.Model):
     price = m.PositiveIntegerField()
     units = m.PositiveIntegerField()
     batch = m.ForeignKey(Batch, m.PROTECT, null=True)
+    bread_type = m.ForeignKey(BreadType, m.PROTECT, null=True)
+    delivered = m.PositiveIntegerField(null=True)
     returned = m.PositiveIntegerField(default=0)
     wasted = m.PositiveIntegerField(default=0)
 
@@ -381,3 +402,31 @@ class StaffEvent(m.Model):
     owner = m.ForeignKey(User, m.PROTECT, related_name="+")
     action = m.CharField(max_length=20)
     at = m.DateTimeField(auto_now_add=True)
+
+
+class Entitlement(m.Model):
+    original = m.OneToOneField(Purchase, m.PROTECT, related_name="remedy")
+    expires = m.DateField()
+    quantities = m.JSONField(default=dict)
+    consumed = m.BooleanField(default=False)
+    issued = m.DateTimeField(auto_now_add=True)
+
+
+class AttendanceCase(m.Model):
+    purchase = m.OneToOneField(Purchase, m.PROTECT, related_name="attendance")
+    reason = m.CharField(max_length=500)
+    reporter = m.ForeignKey(User, m.PROTECT, related_name="+")
+    reported = m.DateTimeField(auto_now_add=True)
+    appealed = m.DateTimeField(null=True)
+    explanation = m.CharField(max_length=500, blank=True)
+    escalated = m.DateTimeField(null=True)
+    resolved = m.DateTimeField(null=True)
+    reviewer = m.ForeignKey(User, m.PROTECT, null=True, related_name="+")
+    decision = m.CharField(max_length=500, blank=True)
+
+
+class Shortfall(m.Model):
+    purchase = m.OneToOneField(Purchase, m.PROTECT, related_name="shortfall")
+    seller = m.ForeignKey(User, m.PROTECT)
+    reason = m.CharField(max_length=500)
+    reported = m.DateTimeField(auto_now_add=True)

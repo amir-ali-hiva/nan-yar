@@ -12,7 +12,9 @@ from .models import (
     AddressAccess,
     Batch,
     BookingPolicy,
+    BreadType,
     Business,
+    Entitlement,
     Membership,
     Product,
     Purchase,
@@ -21,7 +23,7 @@ from .models import (
 from .payments import receipt_view
 from .reviews import summaries
 from .staff import roster
-from .workflow import checkout, code, transition
+from .workflow import bread_key, cancellation_cutoff, checkout, code, transition
 
 
 class ItemInput(s.Serializer):
@@ -31,6 +33,7 @@ class ItemInput(s.Serializer):
 
 class CheckoutInput(s.Serializer):
     request_id = s.UUIDField()
+    entitlement = s.IntegerField(required=False, min_value=1)
     business = s.IntegerField(min_value=1)
     total = s.IntegerField(min_value=0)
     window = s.IntegerField(required=False, min_value=1)
@@ -42,6 +45,9 @@ class ActionInput(s.Serializer):
     action = s.ChoiceField(
         choices=[
             "cancel",
+            "report_absence",
+            "appeal",
+            "shortfall",
             "unconfirmed",
             "confirm_delivery",
             "dispute_delivery",
@@ -59,6 +65,7 @@ class ActionInput(s.Serializer):
         ]
     )
     version = s.IntegerField(min_value=0)
+    delivered = s.DictField(child=s.IntegerField(min_value=0), required=False)
     reason = s.CharField(required=False, max_length=500)
     code = s.CharField(required=False, max_length=6)
     window = s.IntegerField(required=False, min_value=1)
@@ -118,6 +125,7 @@ class Catalog(APIView):
                             description=p.description,
                             ingredients=p.ingredients,
                             units=p.units,
+                            bread_key=bread_key(p),
                             stock=sum(
                                 b.available
                                 for b in p.batches.all()
@@ -141,7 +149,16 @@ class Catalog(APIView):
         return Response(result)
 
 
-CLOSED = ("completed", "cancelled", "expired", "rejected", "not_delivered")
+CLOSED = (
+    "completed",
+    "cancelled",
+    "expired",
+    "rejected",
+    "not_delivered",
+    "no_show",
+    "excused",
+    "bakery_cancelled",
+)
 
 
 def purchases():
@@ -203,6 +220,7 @@ def show(item, user):
         items=[
             dict(
                 line=l.pk,
+                delivered=l.delivered,
                 product_id=l.product_id,
                 name=l.name,
                 price=l.price,
@@ -211,6 +229,19 @@ def show(item, user):
             for l in item.lines.all()
         ],
     )
+    if item.window_id:
+        result["end"] = item.window.end
+        result["created"] = item.created
+        result["free_until"] = cancellation_cutoff(item)
+        result["can_move"] = (
+            item.state == "reserved"
+            and item.changes < BookingPolicy.current().moves
+            and item.window.start >= timezone.now() + timedelta(minutes=30)
+        )
+        if item.state in ("reported", "appealed", "referred"):
+            result["absence_reason"] = item.attendance.reason
+        if hasattr(item, "shortfall"):
+            result["shortfall"] = item.shortfall.reason
     if item.state in ("unconfirmed", "disputed_delivery"):
         result["escalated"] = bool(item.handover_case.escalated)
     if customer and item.state == "completed":
@@ -401,10 +432,14 @@ class Dashboard(APIView):
                             "ingredients",
                             "units",
                             "description",
+                            "bread_type_id",
                         )
                     ),
                     name=m.business.name,
                     role=m.role,
+                    bread_types=list(BreadType.objects.values("id", "name"))
+                    if m.business.kind == "subsidized"
+                    else [],
                     membership=m.pk,
                     staff=roster(m),
                     purchases=[
@@ -421,6 +456,13 @@ class Profile(APIView):
             dict(
                 phone=request.user.username,
                 name=request.user.first_name,
+                entitlements=list(
+                    Entitlement.objects.filter(
+                        original__customer=request.user,
+                        consumed=False,
+                        expires__gte=timezone.localdate(),
+                    ).values("id", "expires", "quantities")
+                ),
                 can_apply=Membership.objects.filter(
                     user=request.user, active=True, role="owner"
                 ).count()

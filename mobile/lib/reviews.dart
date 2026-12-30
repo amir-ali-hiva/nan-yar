@@ -110,7 +110,8 @@ class ReviewForm extends StatelessWidget {
     final reviews = (order['reviews'] as List).cast<Json>();
     final subjects = <int?, String>{
       null: 'خدمات فروشنده',
-      for (final line in order['items']) line['product_id']: line['name']
+      for (final line in order['items'])
+        if (line['delivered'] != 0) line['product_id']: line['name']
     };
     return ExpansionTile(title: const Text('امتیاز و نظر'), children: [
       for (final entry in subjects.entries)

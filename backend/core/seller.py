@@ -50,7 +50,15 @@ class Apply(APIView):
 class ProductInput(s.ModelSerializer):
     class Meta:
         model = Product
-        fields = ["name", "price", "description", "ingredients", "active", "units"]
+        fields = [
+            "name",
+            "price",
+            "description",
+            "ingredients",
+            "active",
+            "units",
+            "bread_type",
+        ]
         extra_kwargs = {"units": {"min_value": 1, "max_value": 1000}}
 
 
@@ -104,6 +112,15 @@ class Manage(APIView):
                 )
             data = ProductInput(product, data=request.data, partial=product is not None)
             data.is_valid(raise_exception=True)
+            if (
+                product
+                and product.line_set.exists()
+                and "bread_type" in data.validated_data
+            ):
+                require(
+                    product.bread_type == data.validated_data["bread_type"],
+                    "نوع نان دارای سابقه را نمی‌توان تغییر داد",
+                )
             data.save(business=shop)
         elif action == "batches" and shop.kind != "subsidized":
             data = BatchInput(data=request.data)

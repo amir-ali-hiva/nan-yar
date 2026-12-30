@@ -100,6 +100,24 @@ class ShopControls extends StatelessWidget {
           },
           numeric: {'price', 'units'},
           initial: p);
+      if (data != null &&
+          p == null &&
+          subsidized &&
+          shop['bread_types'].isNotEmpty) {
+        if (!context.mounted) return;
+        final kind = await showDialog<int>(
+            context: context,
+            builder: (c) => SimpleDialog(
+                    title: const Text('نوع نان برای سهمیه و جبران'),
+                    children: [
+                      for (final k in shop['bread_types'])
+                        SimpleDialogOption(
+                            onPressed: () => Navigator.pop(c, k['id']),
+                            child: Text(k['name']))
+                    ]));
+        if (kind == null) return;
+        data['bread_type'] = kind;
+      }
       if (data != null)
         await submit('products', {...data, if (p != null) 'id': p['id']});
     }

@@ -50,6 +50,8 @@ Depends on 1.1. Covers H02 H03 H09 H10 M05 M07 and D41–52, D106–116.
 
 ### 1.3 Subsidized reservation lifecycle
 
+Partial handover, entitlement use and attendance review are implemented for controlled checks. Pilot penalties and shift controls still require validation.
+
 Depends on 1.1 and seller permissions in 1.2. Covers H06 H07 H08 M03 M04 and D1–40.
 
 - Generate windows from shifts, breaks, grace, bounded online shares, independent or shared pools, release time, horizon and lead. Show per-item capacity, cutoff and impact of edits. Preserve bookings on ordinary changes. Process emergency closures with reason, quota restoration and notices.

@@ -7,11 +7,14 @@ from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from .models import (
     AddressAccess,
+    AttendanceCase,
     Batch,
     BookingPolicy,
+    BreadType,
     Business,
     CourierActivity,
     Dispute,
+    Entitlement,
     Event,
     HandoverCase,
     Invitation,
@@ -23,6 +26,7 @@ from .models import (
     Receipt,
     Review,
     ReviewRevision,
+    Shortfall,
     StaffEvent,
     Window,
 )
@@ -250,3 +254,56 @@ class HandoverAdmin(History):
     @admin.action(permissions=["change"], description="تأیید عدم تحویل پس از بررسی")
     def failed(self, request, queryset):
         self.resolve(request, queryset, "not_delivered")
+
+
+site.register(BreadType)
+site.register([Entitlement, Shortfall], History)
+
+
+@admin.register(AttendanceCase, site=site)
+class AttendanceAdmin(History):
+    list_display = (
+        "purchase",
+        "reported",
+        "reporter",
+        "appealed",
+        "escalated",
+        "resolved",
+    )
+    list_filter = ("escalated", "resolved")
+    readonly_fields = (
+        "purchase",
+        "reported",
+        "reporter",
+        "reason",
+        "explanation",
+        "appealed",
+        "escalated",
+        "resolved",
+        "reviewer",
+    )
+    actions = ["excuse", "confirm"]
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.has_perm("core.change_attendancecase") and (
+            not obj or bool(obj.escalated and not obj.resolved)
+        )
+
+    def resolve(self, request, queryset, upheld):
+        from .workflow import decide_attendance
+
+        for case in queryset:
+            if decide_attendance(case.purchase_id, request.user, upheld):
+                self.log_change(request, case, "excused" if upheld else "no_show")
+            else:
+                self.message_user(
+                    request, "علت تصمیم یا ارجاع پرونده ثبت نشده است", level="warning"
+                )
+
+    @admin.action(permissions=["change"], description="پذیرش اعتراض")
+    def excuse(self, request, queryset):
+        self.resolve(request, queryset, True)
+
+    @admin.action(permissions=["change"], description="تأیید غیبت")
+    def confirm(self, request, queryset):
+        self.resolve(request, queryset, False)

@@ -5,7 +5,8 @@ from datetime import timedelta
 
 from django.contrib.auth.models import User
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import F, Sum
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
@@ -13,11 +14,13 @@ from rest_framework.exceptions import APIException, PermissionDenied
 
 from .models import (
     Address,
+    AttendanceCase,
     Batch,
     BookingPolicy,
     Business,
     CartLine,
     CourierGrant,
+    Entitlement,
     Event,
     HandoverCase,
     Line,
@@ -25,6 +28,7 @@ from .models import (
     Notice,
     Product,
     Purchase,
+    Shortfall,
     StockReview,
     Window,
     Zone,
@@ -82,8 +86,78 @@ def record(item, user, action):
     )
 
 
+def cancellation_cutoff(item):
+    start = item.window.start
+    return min(
+        start, max(start - timedelta(minutes=30), item.created + timedelta(minutes=5))
+    )
+
+
+def bread_key(row):
+    return (
+        f"type-{row.bread_type_id}"
+        if row.bread_type_id
+        else f"product-{row.product_id if isinstance(row, Line) else row.pk}"
+    )
+
+
+def restore(item, bakery=False, appeal=False):
+    if not item.entitlement_id:
+        return
+    credit = Entitlement.objects.select_for_update().get(pk=item.entitlement_id)
+    today = timezone.localdate()
+    if appeal or (bakery and not credit.quantities and today == credit.expires):
+        credit.expires = max(credit.expires, today + timedelta(days=1))
+    credit.consumed = False
+    credit.save()
+
+
+def shortfall(item, user, data):
+    delivered = data.get("delivered", {})
+    lines = list(item.lines.all())
+    require(
+        data.get("reason") and set(delivered) == {str(l.pk) for l in lines},
+        "علت و تعداد تحویل هر نان لازم است",
+    )
+    missing = {}
+    total = 0
+    for line in lines:
+        n = delivered[str(line.pk)]
+        require(0 <= n <= line.quantity, "تعداد نامعتبر است")
+        line.delivered = n
+        total += line.price * n
+        if n < line.quantity:
+            key = bread_key(line)
+            missing[key] = missing.get(key, 0) + line.quantity - n
+    require(missing, "کسری ثبت نشده است")
+    Line.objects.bulk_update(lines, ["delivered"])
+    Shortfall.objects.create(purchase=item, seller=user, reason=data["reason"])
+    item.total = total
+    if not sum(delivered.values()):
+        item.counts_quota = False
+        restore(item, bakery=True)
+        release(item)
+        return finish(item, user, "bakery_cancelled")
+    if not item.entitlement_id or not item.entitlement.quantities:
+        Entitlement.objects.create(
+            original=item,
+            expires=timezone.localdate(item.window.start),
+            quantities=missing,
+        )
+    return finish(item, user, "completed")
+
+
 def reserve_window(
-    user, business, window_id, amount, now, quantity, policy, exclude=None
+    user,
+    business,
+    window_id,
+    amount,
+    now,
+    quantity,
+    policy,
+    exclude=None,
+    credit=None,
+    selection=None,
 ):
     slot = get_object_or_404(
         Window.objects.select_for_update(), business=business, pk=window_id
@@ -101,13 +175,68 @@ def reserve_window(
         < policy.active_limit,
         "سقف نوبت‌های فعال تکمیل است",
     )
-    day = existing.filter(
-        window__start__date=timezone.localdate(slot.start), counts_quota=True
+    date = timezone.localdate(slot.start)
+    day = existing.filter(window__start__date=date)
+    ordinary = day.filter(counts_quota=True, entitlement=None).count()
+    if credit:
+        require(
+            date <= credit.expires and date >= timezone.localdate(credit.issued),
+            "تاریخ خارج از اعتبار است",
+        )
+        if credit.quantities:
+            if exclude:
+                require(
+                    date
+                    == timezone.localdate(
+                        Purchase.objects.get(pk=exclude).window.start
+                    ),
+                    "تغییر روز جبران مجاز نیست",
+                )
+            else:
+                chosen = {}
+                for product, n in selection:
+                    key = bread_key(product)
+                    chosen[key] = chosen.get(key, 0) + n
+                require(
+                    all(n <= credit.quantities.get(k, 0) for k, n in chosen.items()),
+                    "نوع یا تعداد جبران مجاز نیست",
+                )
+                credit.quantities = chosen
+        elif not exclude:
+            first = (
+                Entitlement.objects.filter(
+                    original__customer=user,
+                    consumed=False,
+                    expires__gte=date,
+                    quantities={},
+                )
+                .order_by("expires", "pk")
+                .first()
+            )
+            require(
+                ordinary >= policy.daily_count and first == credit,
+                "ابتدا سهمیه عادی یا اعتبار نزدیک‌تر را انتخاب کنید",
+            )
+        credit.consumed = True
+        credit.save()
+    else:
+        require(ordinary < policy.daily_count, "سهمیه نوبت روزانه تکمیل است")
+    counted = Line.objects.filter(
+        purchase__in=day.filter(state__in=["reserved", "arrived", "completed"])
     )
-    require(day.count() < policy.daily_count, "سهمیه نوبت روزانه تکمیل است")
-    used = day.exclude(state__in=["cancelled", "unresolved"]).aggregate(
-        n=Sum("lines__quantity", default=0)
-    )["n"]
+    used = counted.aggregate(n=Sum(Coalesce("delivered", "quantity"), default=0))["n"]
+    if selection:
+        for product, n in selection:
+            kind = product.bread_type
+            if kind and kind.daily_limit is not None:
+                prior = counted.filter(bread_type=kind).aggregate(
+                    n=Sum(Coalesce("delivered", "quantity"), default=0)
+                )["n"]
+                require(
+                    prior + sum(q for p, q in selection if p.bread_type_id == kind.pk)
+                    <= kind.daily_limit,
+                    "سقف روزانه نوع نان تکمیل است",
+                )
     require(used + quantity <= policy.daily_loaves, "سهمیه تعداد نان روزانه کافی نیست")
     slot.used += amount
     slot.save(update_fields=["used"])
@@ -162,6 +291,15 @@ def checkout(user, data):
     require(total == data["total"], "مبلغ تغییر کرده است")
     now = timezone.now()
     slot = None
+    credit = None
+    if "entitlement" in data:
+        require(is_reservation, "اعتبار مخصوص نوبت است")
+        credit = get_object_or_404(
+            Entitlement.objects.select_for_update(),
+            original__customer=user,
+            pk=data["entitlement"],
+            consumed=False,
+        )
     deadline = now + timedelta(minutes=business.response_minutes)
     if is_reservation:
         policy = BookingPolicy.current()
@@ -174,12 +312,15 @@ def checkout(user, data):
             now,
             sum(amounts.values()),
             policy,
+            credit=credit,
+            selection=[(p, amounts[p.pk]) for p in products],
         )
         deadline = slot.end + timedelta(minutes=policy.grace)
     item = Purchase.objects.create(
         customer=user,
         business=business,
         window=slot,
+        entitlement=credit,
         state="reserved" if slot else "pending",
         deadline=deadline,
         original_cutoff=None if slot else deadline,
@@ -195,6 +336,7 @@ def checkout(user, data):
         base = dict(
             purchase=item,
             product=product,
+            bread_type=product.bread_type,
             price=product.price,
             name=product.name,
             units=product.units,
@@ -346,6 +488,24 @@ def transition(user, pk, data):
         return finish(item, user, "disputed_delivery")
     if not customer and action == "unconfirmed":
         return unconfirmed(item, data.get("reason"), actor=user)
+    if state == "arrived" and not customer and action == "shortfall":
+        return shortfall(item, user, data)
+    if state == "unresolved" and not customer and action == "report_absence":
+        require(data.get("reason"), "علت گزارش لازم است")
+        AttendanceCase.objects.create(
+            purchase=item, reporter=user, reason=data["reason"]
+        )
+        return finish(item, user, "reported")
+    if state in ("reported", "referred") and customer and action == "appeal":
+        require(data.get("reason"), "شرح اعتراض لازم است")
+        case = item.attendance
+        deadline = appeal_deadline(case)
+        require(not deadline or now < deadline, "مهلت اعتراض تمام شده است")
+        case.escalated = case.escalated or now
+        case.appealed = now
+        case.explanation = data["reason"]
+        case.save()
+        return finish(item, user, "appealed")
     if customer and action == "cancel" and state in ("accepted", "preparing", "ready"):
         if item.original_cutoff and now < item.original_cutoff:
             return cancel_accepted(item, user)
@@ -357,15 +517,9 @@ def transition(user, pk, data):
         if action == "cancel":
             late = False
             if item.window_id:
-                start = item.window.start
-                cutoff = min(
-                    start,
-                    max(
-                        start - timedelta(minutes=30),
-                        item.created + timedelta(minutes=5),
-                    ),
-                )
-                late = now > cutoff
+                late = now > cancellation_cutoff(item)
+                if not late:
+                    restore(item)
             item.counts_quota = late
             release(item)
             return finish(
@@ -394,6 +548,8 @@ def transition(user, pk, data):
                 sum(l.quantity for l in item.lines.all()),
                 policy,
                 item.pk,
+                credit=item.entitlement,
+                selection=[(l, l.quantity) for l in item.lines.all()],
             )
             release(item)
             item.window = target
@@ -428,6 +584,8 @@ def transition(user, pk, data):
     if action == "deliver" and item.destination:
         require(state == "dispatched", "ابتدا ارسال را ثبت کنید")
     require(target, "عملیات در این وضعیت مجاز نیست")
+    if action == "complete":
+        item.lines.update(delivered=F("quantity"))
     if action == "accept" and not item.destination:
         item.agreed_pickup = shop.pickup
     if not item.window_id and action in (
@@ -444,3 +602,70 @@ def transition(user, pk, data):
         if not verify_handover(item, data.get("code", ""), now):
             return None
     return finish(item, user, target)
+
+
+def appeal_deadline(case):
+    seen = (
+        Notice.objects.filter(
+            event__purchase=case.purchase,
+            event__action="reported",
+            user=case.purchase.customer,
+        )
+        .values_list("viewed_at", flat=True)
+        .first()
+    )
+    if seen and seen < case.reported + timedelta(
+        hours=BookingPolicy.current().unseen_hours
+    ):
+        return seen + timedelta(hours=BookingPolicy.current().appeal_hours)
+
+
+def process_attendance(now):
+    for pk in (
+        Purchase.objects.filter(state="reported")
+        .values_list("pk", flat=True)
+        .iterator()
+    ):
+        with transaction.atomic():
+            item = (
+                Purchase.objects.select_for_update()
+                .filter(pk=pk, state="reported")
+                .first()
+            )
+            if not item:
+                continue
+            case = item.attendance
+            deadline = appeal_deadline(case)
+            if deadline and deadline <= now:
+                case.resolved = now
+                case.save()
+                finish(item, None, "no_show")
+            elif not deadline and now >= case.reported + timedelta(
+                hours=BookingPolicy.current().unseen_hours
+            ):
+                case.escalated = now
+                case.save()
+                finish(item, None, "referred")
+
+
+@transaction.atomic
+def decide_attendance(pk, reviewer, upheld):
+    item = Purchase.objects.select_for_update().get(pk=pk)
+    case = AttendanceCase.objects.select_for_update().get(purchase=item)
+    if case.resolved or not case.escalated or not case.decision.strip():
+        return False
+    if upheld:
+        item.counts_quota = False
+        today = timezone.localdate()
+        if item.entitlement_id:
+            restore(item, appeal=today > timezone.localdate(item.window.start))
+        elif today > timezone.localdate(item.window.start):
+            Entitlement.objects.create(
+                original=item,
+                expires=today + timedelta(days=BookingPolicy.current().credit_days),
+            )
+    case.resolved = timezone.now()
+    case.reviewer = reviewer
+    case.save()
+    finish(item, reviewer, "excused" if upheld else "no_show")
+    return True
