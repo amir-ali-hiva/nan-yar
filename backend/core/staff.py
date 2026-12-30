@@ -89,7 +89,7 @@ class Staff(APIView):
             choices=["invite", "accept", "decline", "withdraw", "end", "assign"]
         ).run_validation(data.get("action"))
         pk = s.IntegerField(min_value=1).run_validation(data.get("id"))
-        user = User.objects.select_for_update().get(pk=request.user.pk)
+        user = User.objects.select_for_update(no_key=True).get(pk=request.user.pk)
         if action == "end":
             end_membership(user, get_object_or_404(Membership, pk=pk))
         elif action == "assign":

@@ -278,7 +278,9 @@ def reserve_window(
 
 @transaction.atomic
 def checkout(user, data):
-    User.objects.select_for_update().get(pk=user.pk)
+    # Serialize account changes without blocking foreign keys from other actors'
+    # notices while they hold the same business lock.
+    User.objects.select_for_update(no_key=True).get(pk=user.pk)
     fingerprint = hashlib.sha256(
         json.dumps(data, sort_keys=True, default=str).encode()
     ).hexdigest()
@@ -543,7 +545,7 @@ def cancel_accepted(item, user, state="cancelled"):
 
 @transaction.atomic
 def transition(user, pk, data):
-    User.objects.select_for_update().get(pk=user.pk)
+    User.objects.select_for_update(no_key=True).get(pk=user.pk)
     shop_id = get_object_or_404(Purchase.objects.only("business_id"), pk=pk).business_id
     shop = Business.objects.select_for_update().get(pk=shop_id)
     item = get_object_or_404(Purchase.objects.select_for_update(), pk=pk, business=shop)

@@ -124,6 +124,8 @@ H02 failed access refresh now has a Flutter recovery test. Repeat offline and re
 
 H12 older review pagination tested for timestamp ties, visibility exclusions and paused business denial.
 
+P1.4 PostgreSQL tests cover acceptance versus cancellation both before and after the deadline, and conflicting resource demand despite spare count capacity. Verify production load separately.
+
 ## P2 — Release qualification
 
 Synthetic 0021 upgrade passed through 0033 on both database engines. Require a successful hosted restore comparison and a timed staging recovery before closing M09.

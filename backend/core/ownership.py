@@ -140,7 +140,9 @@ def decide_transfer(pk, reviewer, approve):
     if transfer.resolved or not transfer.decision.strip() or not transfer.accepted:
         return False
     if approve:
-        target = User.objects.select_for_update().get(pk=transfer.incoming_id)
+        target = User.objects.select_for_update(no_key=True).get(
+            pk=transfer.incoming_id
+        )
         shop = Business.objects.select_for_update().get(pk=transfer.business_id)
         if not (
             transfer.verified
