@@ -43,6 +43,10 @@ Use a separate customer number such as `09000000009`. The bakery reservation own
 
 Receipt corrections retain the initial report. Check the original and proposed amounts before approving. An active dispute requires support review. Use the refund controls only to record an already agreed external obligation. Report repayment separately. Customer confirmation is independent. Question 127 remains open for negotiation and authority rules.
 
+### Marketplace production
+
+Set fulfillment timing, enable pre-orders and add a production interval. On a product, configure the resource name, initial duration, batch size, additional minutes and freshness. A fixed duration uses zero additional minutes. Orders using that product require an interval. Review the quote before placing the order. The seller accepts, starts and finishes each scheduled job, then marks the order ready. Reuse a resource name for products sharing the same equipment. Production intervals also define opening hours once configured.
+
 ### Scheduled capacity
 
 Set both online share bounds in the booking policy to enable managed shifts. A seller can set the booking horizon, release hour and lead time before adding shifts. Capacity is per window and the grace period must fit before closing. Existing legacy windows remain on record but are unavailable for new bookings once the maximum share is configured. Use a fresh synthetic business or non-overlapping intervals. Without configured share bounds, manual demo slots remain available.
@@ -83,4 +87,4 @@ Run `./scripts/build-release.ps1 -ApiUrl $ApprovedHttpsEndpoint` on Windows with
 
 ## Release gaps
 
-Outstanding work includes photo uploads, mapped discovery and radius-based fees, ownership changes, independent reservation pools and shared production scheduling, pre-orders, amendments, late cancellations, courier extensions, courier correction requests, financial evidence and refund escalation, moderation appeals and escalation, management-period ratings, penalties, delivery reminders, production integrations, broader admin controls, final branding, device testing and deployment rehearsals. Do not launch the pilot from this build.
+Outstanding work includes photo uploads, mapped discovery and radius-based fees, ownership changes, independent reservation pools, delay replanning and alternative resources, amendments, late cancellations, courier extensions, courier correction requests, financial evidence and refund escalation, moderation appeals and escalation, management-period ratings, penalties, delivery reminders, production integrations, broader admin controls, final branding, device testing and deployment rehearsals. Do not launch the pilot from this build.

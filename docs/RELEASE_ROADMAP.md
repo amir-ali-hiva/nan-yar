@@ -60,6 +60,8 @@ Depends on 1.1 and seller permissions in 1.2. Covers H06 H07 H08 M03 M04 and D1�
 
 ### 1.4 Marketplace, discovery and delivery
 
+A marketplace quote, dated production slots and shared-resource scheduling now have initial regression tests. Delay recovery and substitution remain open.
+
 Depends on 1.1–1.2. Can proceed alongside 1.3. Covers H04 H05 H10 M02–M05 and D77–118.
 
 - Deliver product pages, photos, nearby search, grouped carts, fees, minimums, opening hours, neighborhood and radius quotes. Support zero fees and validate the same bounds on both clients and server.

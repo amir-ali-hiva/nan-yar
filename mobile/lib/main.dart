@@ -289,6 +289,55 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if (chosen?['id'] != null) 'address': chosen!['id'],
       'items': items
     };
+    if (!reservation) {
+      if (!mounted) return;
+      if (shop['products'].any((p) =>
+          p['made_to_order'] == true &&
+          items.any((i) => i['product'] == p['id']))) {
+        final options = shop['production'] as List;
+        if (options.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('زمان تولید قابل انتخاب نیست')));
+          return;
+        }
+        final slot = await showDialog<int>(
+            context: context,
+            builder: (c) => SimpleDialog(
+                    title: const Text('زمان دریافت پیش‌سفارش'),
+                    children: [
+                      for (final option in options)
+                        SimpleDialogOption(
+                            onPressed: () => Navigator.pop(c, option['id']),
+                            child: Text(
+                                '${when(option["end"])} • ظرفیت ${fa(option["remaining"])}'))
+                    ]));
+        if (slot == null) return;
+        payload['production_slot'] = slot;
+      }
+      bool confirmed = false;
+      await run(() async {
+        final quote = await api.call('quote', payload);
+        if (!mounted) return;
+        if (payload['production_slot'] != null)
+          payload['expected_start'] = quote['free_until'];
+        confirmed = await showDialog<bool>(
+                context: context,
+                builder: (c) => AlertDialog(
+                        title: Text(money(total)),
+                        content: Text(
+                            'پاسخ تا ${when(quote["deadline"])}\nلغو آزاد تا ${when(quote["free_until"])}\nدریافت ${when(quote["promised_at"])}'),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.pop(c, false),
+                              child: const Text('بازگشت')),
+                          FilledButton(
+                              onPressed: () => Navigator.pop(c, true),
+                              child: const Text('ثبت سفارش'))
+                        ])) ??
+            false;
+      });
+      if (!confirmed || !mounted) return;
+    }
     await sendCheckout(payload);
   }
 
@@ -419,13 +468,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if (p["ingredients"] != '') Text(p["ingredients"]),
       Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
         Text(money(p['price'])),
-        if (market) Text(' • ${fa(p["stock"])} عدد'),
+        if (market)
+          Text(p['made_to_order'] == true
+              ? ' • پیش‌سفارش'
+              : ' • ${fa(p["stock"])} عدد'),
         IconButton(
             tooltip: 'افزودن',
-            onPressed:
-                busy || n >= 100 || n >= (market ? p['stock'] as int : limit)
-                    ? null
-                    : () => add(1),
+            onPressed: busy ||
+                    n >= 100 ||
+                    n >=
+                        (market
+                            ? (p['made_to_order'] == true
+                                ? 100
+                                : p['stock'] as int)
+                            : limit)
+                ? null
+                : () => add(1),
             icon: const Icon(Icons.add_circle_outline)),
         Text(fa(n)),
         IconButton(
@@ -436,8 +494,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ]);
   }
 
-  Future<void> change(Json order, String action) async {
+  Future<void> change(Json order, String action, [int? work]) async {
     final data = <String, dynamic>{
+      if (work != null) 'work': work,
       'version': order['version'],
       'action': action
     };
@@ -631,6 +690,27 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               Text('${row["name"]} • شماره ${fa(row["id"])}',
                   style: Theme.of(context).textTheme.titleMedium),
               Text(labels[state] ?? state),
+              if (row['promised_at'] != null)
+                Text('زمان دریافت: ${when(row["promised_at"])}'),
+              if (seller && ['accepted', 'preparing'].contains(state))
+                for (final job in row['work'] ?? [])
+                  ListTile(
+                      title: Text('${job["resource"]} • ${when(job["start"])}'),
+                      subtitle: Text(row['items'].firstWhere(
+                          (i) => i['product_id'] == job['product'])['name']),
+                      trailing: job['finished'] != null
+                          ? const Icon(Icons.check)
+                          : TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () => change(
+                                      row,
+                                      job['started'] == null
+                                          ? 'start_work'
+                                          : 'end_work',
+                                      job['id']),
+                              child: Text(
+                                  job['started'] == null ? 'شروع' : 'پایان'))),
               if (seller && row['first_name'] != null) Text(row['first_name']),
               if (shop != null &&
                   shop['role'] != 'operator' &&
@@ -750,9 +830,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 ])),
               Wrap(spacing: 12, children: [
                 for (final a in actions)
-                  OutlinedButton(
-                      onPressed: busy ? null : () => change(row, a),
-                      child: Text(a == 'ready' ? 'آماده شد' : labels[a]!))
+                  if (!(a == 'prepare' && (row['work'] ?? []).isNotEmpty))
+                    OutlinedButton(
+                        onPressed: busy ? null : () => change(row, a),
+                        child: Text(a == 'ready' ? 'آماده شد' : labels[a]!))
               ])
             ])));
   }

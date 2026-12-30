@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, F, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers as s
@@ -34,6 +34,8 @@ class ItemInput(s.Serializer):
 
 class CheckoutInput(s.Serializer):
     request_id = s.UUIDField()
+    expected_start = s.DateTimeField(required=False)
+    production_slot = s.IntegerField(required=False, min_value=1)
     entitlement = s.IntegerField(required=False, min_value=1)
     business = s.IntegerField(min_value=1)
     total = s.IntegerField(min_value=0)
@@ -60,12 +62,15 @@ class ActionInput(s.Serializer):
             "reject",
             "accept",
             "prepare",
+            "start_work",
+            "end_work",
             "ready",
             "deliver",
             "dispatch",
         ]
     )
     version = s.IntegerField(min_value=0)
+    work = s.IntegerField(required=False, min_value=1)
     delivered = s.DictField(child=s.IntegerField(min_value=0), required=False)
     reason = s.CharField(required=False, max_length=500)
     code = s.CharField(required=False, max_length=6)
@@ -116,6 +121,19 @@ class Catalog(APIView):
                     area=shop.area,
                     kind=shop.kind,
                     per_order=policy.per_order,
+                    production=[
+                        dict(
+                            id=t.pk,
+                            start=t.start,
+                            end=t.end,
+                            remaining=t.capacity - t.used,
+                        )
+                        for t in shop.production_slots.filter(
+                            end__gt=now, used__lt=F("capacity")
+                        ).order_by("start")
+                    ]
+                    if shop.preorder
+                    else [],
                     response_minutes=shop.response_minutes,
                     lead_minutes=shop.lead_minutes,
                     zones=[dict(area=z.area, fee=z.fee) for z in shop.zones.all()],
@@ -128,6 +146,8 @@ class Catalog(APIView):
                             description=p.description,
                             ingredients=p.ingredients,
                             units=p.units,
+                            made_to_order=p.made_to_order,
+                            allergens=p.allergens,
                             bread_key=bread_key(p),
                             stock=sum(
                                 b.available
@@ -181,6 +201,7 @@ def purchases():
         "reviews",
         "receipt__corrections__adjustment__dispute",
         "receipt__refunds",
+        "work",
         "complaints",
     )
 
@@ -213,7 +234,25 @@ def show(item, user):
     customer = item.customer_id == user.pk
     review = getattr(item, "stock_review", None)
     reconcile = not customer and review is not None and not review.resolved
+    jobs = list(item.work.all())
+    released = {w.product_id for w in jobs if w.released}
     result = dict(
+        promised_at=item.promised_at,
+        work=[
+            dict(
+                id=w.pk,
+                product=w.product_id,
+                start=w.start,
+                end=w.end,
+                started=w.actual_start,
+                finished=w.actual_end,
+                resource=w.resource,
+            )
+            for w in jobs
+            if not w.released
+        ]
+        if not customer
+        else [],
         id=item.pk,
         business=item.business_id,
         name=item.business.name,
@@ -240,6 +279,7 @@ def show(item, user):
                 quantity=l.quantity,
             )
             for l in item.lines.all()
+            if not reconcile or l.product_id not in released
         ],
     )
     if item.window_id:
@@ -400,6 +440,27 @@ class Cart(APIView):
         return Response({"quantity": n})
 
 
+class Quote(APIView):
+    def post(self, request):
+        from django.db import transaction
+        from uuid import uuid4
+
+        if not isinstance(request.data, dict):
+            raise s.ValidationError("درخواست نامعتبر است")
+        data = CheckoutInput(data={**request.data, "request_id": uuid4()})
+        data.is_valid(raise_exception=True)
+        with transaction.atomic():
+            item = checkout(request.user, data.validated_data)
+            result = dict(
+                total=item.total,
+                free_until=item.original_cutoff,
+                promised_at=item.promised_at,
+                deadline=item.deadline,
+            )
+            transaction.set_rollback(True)
+        return Response(result)
+
+
 class Purchases(APIView):
     def get(self, request):
         items = feed(purchases().filter(customer=request.user), request)
@@ -451,6 +512,13 @@ class Dashboard(APIView):
                             "units",
                             "description",
                             "bread_type_id",
+                            "made_to_order",
+                            "resource",
+                            "batch_size",
+                            "first_minutes",
+                            "extra_minutes",
+                            "fresh_minutes",
+                            "allergens",
                         )
                     ),
                     name=m.business.name,
@@ -459,6 +527,15 @@ class Dashboard(APIView):
                     if m.business.kind == "subsidized"
                     else [],
                     membership=m.pk,
+                    fulfillment={
+                        key: getattr(m.business, key)
+                        for key in (
+                            "prepare_minutes",
+                            "response_minutes",
+                            "buffer_minutes",
+                            "preorder",
+                        )
+                    },
                     shifts=list(
                         m.business.shifts.filter(closed=None, end__gt=timezone.now())
                         .annotate(

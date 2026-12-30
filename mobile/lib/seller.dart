@@ -33,7 +33,16 @@ Future<Json?> collect(
                                     if (numeric.contains(entry.key)) {
                                       final n = int.tryParse(latin(v));
                                       if (n == null ||
-                                          n < (entry.key == 'fee' ? 0 : 1))
+                                          n <
+                                              ({
+                                                'fee',
+                                                'extra_minutes',
+                                                'buffer_minutes',
+                                                'transport_minutes',
+                                                'prepare_minutes'
+                                              }.contains(entry.key)
+                                                  ? 0
+                                                  : 1))
                                         return 'عدد مثبت وارد کنید';
                                       result[entry.key] = n;
                                     } else {
@@ -120,6 +129,46 @@ class ShopControls extends StatelessWidget {
       }
       if (data != null)
         await submit('products', {...data, if (p != null) 'id': p['id']});
+    }
+
+    Future<void> production() async {
+      const fields = {
+        'delay': 'شروع چند دقیقه دیگر',
+        'duration': 'طول شیفت به دقیقه',
+        'capacity': 'ظرفیت پیش‌سفارش'
+      };
+      final form = await collect(context, 'شیفت تولید و زمان دریافت', fields,
+          numeric: fields.keys.toSet());
+      if (form == null) return;
+      final start =
+          DateTime.now().toUtc().add(Duration(minutes: form.remove('delay')));
+      final end = start.add(Duration(minutes: form.remove('duration')));
+      await submit('production', {
+        ...form,
+        'start': start.toIso8601String(),
+        'end': end.toIso8601String()
+      });
+    }
+
+    Future<void> recipe(Json p) async {
+      const fields = {
+        'resource': 'منبع تولید',
+        'first_minutes': 'زمان اولین پخت به دقیقه',
+        'batch_size': 'تعداد در هر پخت',
+        'extra_minutes': 'زمان هر پخت بعدی (ثابت: صفر)',
+        'fresh_minutes': 'تازگی پس از پخت به دقیقه'
+      };
+      final form = await collect(context, 'تنظیم پخت سفارشی', fields,
+          numeric: {
+            'first_minutes',
+            'batch_size',
+            'extra_minutes',
+            'fresh_minutes'
+          },
+          initial: p);
+      if (form != null)
+        await submit(
+            'products', {'id': p['id'], 'made_to_order': true, ...form});
     }
 
     Future<void> batch(Json p) async {
@@ -227,6 +276,27 @@ class ShopControls extends StatelessWidget {
                   ]))
       ],
       if (!subsidized) ...[
+        SwitchListTile(
+            title: const Text('پیش‌سفارش'),
+            value: shop['fulfillment']['preorder'],
+            onChanged: (v) =>
+                submit('fulfillment', {...shop['fulfillment'], 'preorder': v})),
+        TextButton(
+            onPressed: () async {
+              const fields = {
+                'prepare_minutes': 'زمان آماده‌سازی',
+                'buffer_minutes': 'حاشیه زمانی',
+                'response_minutes': 'مهلت پاسخ'
+              };
+              final form = await collect(context, 'زمان‌بندی به دقیقه', fields,
+                  numeric: fields.keys.toSet(), initial: shop['fulfillment']);
+              if (form != null)
+                await submit('fulfillment',
+                    {...form, 'preorder': shop['fulfillment']['preorder']});
+            },
+            child: const Text('زمان آماده‌سازی و پاسخ')),
+        TextButton(
+            onPressed: production, child: const Text('افزودن شیفت تولید')),
         for (final z in shop['zones'])
           ListTile(
               title: Text(z['area']),
@@ -238,9 +308,14 @@ class ShopControls extends StatelessWidget {
                       submit('zones', {'area': z['area'], 'remove': true}))),
         TextButton(
             onPressed: () async {
-              final data = await collect(context, 'تعرفه ارسال محله',
-                  {'area': 'نام محله', 'fee': 'هزینه به تومان'},
-                  numeric: {'fee'});
+              final data = await collect(context, 'تعرفه ارسال محله', {
+                'area': 'نام محله',
+                'fee': 'هزینه به تومان',
+                'transport_minutes': 'زمان ارسال به دقیقه'
+              }, numeric: {
+                'fee',
+                'transport_minutes'
+              });
               if (data != null) await submit('zones', data);
             },
             child: const Text('تنظیم محدوده ارسال'))
@@ -252,10 +327,22 @@ class ShopControls extends StatelessWidget {
       for (final p in shop['products'])
         ListTile(
             title: Text(p['name']),
-            subtitle: Text(money(p['price'])),
+            subtitle:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(money(p['price'])),
+              if (!subsidized && shop['fulfillment']['preorder'])
+                TextButton(
+                    onPressed: () => recipe(p),
+                    child: const Text('تنظیم پخت سفارشی')),
+              if (p['made_to_order'] == true)
+                TextButton(
+                    onPressed: () => submit(
+                        'products', {'id': p['id'], 'made_to_order': false}),
+                    child: const Text('بازگشت به موجودی آماده'))
+            ]),
             onTap: () => product(p),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (!subsidized && p['active'])
+              if (!subsidized && p['active'] && p['made_to_order'] != true)
                 IconButton(
                     tooltip: 'ثبت پخت تازه',
                     onPressed: () => batch(p),

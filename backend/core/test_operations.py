@@ -143,6 +143,8 @@ class Operations(APITestCase):
                     lead_minutes=10,
                     horizon=2,
                     release_hour=8,
+                    prepare_minutes=0,
+                    buffer_minutes=15,
                     response_minutes=10,
                     _save="Save",
                 ),

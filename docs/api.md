@@ -10,6 +10,9 @@ Use JSON under /api/v1 without trailing slashes. All routes except catalog and a
 | GET or PATCH profile | Read the account or update name. |
 | GET or POST addresses | List or save city, area and details. Include id for editing. DELETE addresses?id=ID removes an owned address. |
 | POST seller/{id}/zones | Set the fee for an area within the seller's city, or pass remove=true. |
+| POST seller/{id}/fulfillment | Set preorder, response_minutes, prepare_minutes and buffer_minutes. |
+| POST seller/{id}/production | Add non-overlapping start, end and capacity. End is promised handover. |
+| POST quote | Submit marketplace purchase fields without request_id. Returns calculated total, deadline, free_until and promised_at. Validation uses a rolled-back allocation. The quote holds no stock. |
 | GET catalog | Approved unpaused businesses, available windows and products. |
 | GET, POST or PUT cart | List the signed-in customer's items or set product and quantity. Zero removes the product. POST items adds missing guest lines and returns preserved IDs for existing or ineligible products. Checkout removes matching cart lines only for submitted products. |
 | POST seller/apply | name, kind (subsidized, bakery or home), city, area and pickup. Approval is separate. |
@@ -26,8 +29,8 @@ Use JSON under /api/v1 without trailing slashes. All routes except catalog and a
 | GET or POST notifications | GET returns the last 50 visible account events. POST id records the first explicit view, scoped to the recipient. |
 | GET purchases | All active or unresolved purchases plus the latest 100 closed records, newest first. Use ?before=ID with the oldest closed ID for the next history page. The same rule applies per business on GET seller. |
 | GET purchases/{id} | Customer or active approved business member, with role-specific masking. |
-| POST purchases | Submit a UUID request_id, business ID, total and items. Each item contains product and quantity. Include window ID only for a subsidized reservation. Repeat the same request ID and payload to recover an existing result. |
-| POST purchases/{id}/actions | Supply current version and action. Include window for move or code for checkin and deliver. |
+| POST purchases | Submit a UUID request_id, business ID, total and items. Each item contains product and quantity. For made_to_order include production_slot and the quoted expected_start from free_until. Include window ID only for a subsidized reservation. Repeat the same request ID and payload to recover an existing result. |
+| POST purchases/{id}/actions | Supply current version and action. Use start_work or end_work with work ID for scheduled jobs. Include window for move or code for checkin and deliver. |
 | POST purchases/{id}/courier | After dispatch an owner or manager supplies phone and estimated route minutes since dispatch. Share the returned private URL with that courier. A new URL revokes the old one. |
 | POST purchases/{id}/payment/collect | Seller reports amount and method (cash, pos or transfer). |
 | POST purchases/{id}/payment/confirm | Customer confirms the existing receipt. |

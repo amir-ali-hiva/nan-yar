@@ -58,6 +58,13 @@ class ProductInput(s.ModelSerializer):
             "active",
             "units",
             "bread_type",
+            "first_minutes",
+            "fresh_minutes",
+            "made_to_order",
+            "resource",
+            "batch_size",
+            "extra_minutes",
+            "allergens",
         ]
         extra_kwargs = {"units": {"min_value": 1, "max_value": 1000}}
 
@@ -88,6 +95,27 @@ class Manage(APIView):
             role__in=["owner", "manager"],
         )
         now = timezone.now()
+        if action == "production" and shop.kind != "subsidized":
+            from .production import create_slot
+
+            create_slot(shop, request.data)
+            return Response({"ok": True})
+        if action == "fulfillment" and shop.kind != "subsidized":
+            shop.preorder = s.BooleanField().run_validation(
+                request.data.get("preorder")
+            )
+            shop.prepare_minutes = s.IntegerField(
+                min_value=0, max_value=1440
+            ).run_validation(request.data.get("prepare_minutes"))
+            shop.buffer_minutes = s.IntegerField(
+                min_value=0, max_value=1440
+            ).run_validation(request.data.get("buffer_minutes"))
+            home = shop.kind == "home"
+            shop.response_minutes = s.IntegerField(
+                min_value=10 if home else 5, max_value=30 if home else 20
+            ).run_validation(request.data.get("response_minutes"))
+            shop.save()
+            return Response({"ok": True})
         if action == "shifts" and shop.kind == "subsidized":
             from .shifts import create_shift
 
@@ -128,7 +156,14 @@ class Manage(APIView):
                     request.data.get("fee")
                 )
                 Zone.objects.update_or_create(
-                    business=shop, area=area, defaults={"fee": fee}
+                    business=shop,
+                    area=area,
+                    defaults={
+                        "fee": fee,
+                        "transport_minutes": s.IntegerField(
+                            min_value=0, max_value=1440
+                        ).run_validation(request.data.get("transport_minutes", 0)),
+                    },
                 )
         elif action == "products":
             product = None
@@ -310,7 +345,8 @@ class Reconcile(APIView):
         )
         data.is_valid(raise_exception=True)
         choices = {row["line"]: row for row in data.validated_data}
-        lines = list(item.lines.order_by("batch_id"))
+        released = item.work.filter(released=True).values("product_id")
+        lines = list(item.lines.exclude(product_id__in=released).order_by("batch_id"))
         require(
             len(lines) == len(choices) == len(data.validated_data),
             "همه اقلام را بررسی کنید",
@@ -324,7 +360,18 @@ class Reconcile(APIView):
             )
             line.returned, line.wasted = row["returned"], row["wasted"]
             if line.returned:
-                batch = Batch.objects.select_for_update().get(pk=line.batch_id)
+                if line.batch_id:
+                    batch = Batch.objects.select_for_update().get(pk=line.batch_id)
+                else:
+                    work = item.work.get(product=line.product)
+                    require(work.actual_end, "اتمام پخت ثبت نشده است")
+                    batch = Batch.objects.create(
+                        product=line.product,
+                        baked=work.actual_end,
+                        fresh_until=work.actual_end
+                        + timedelta(minutes=work.fresh_minutes),
+                        available=0,
+                    )
                 require(batch.fresh_until > now, "مهلت تازگی گذشته است")
                 batch.available += line.returned
                 batch.save(update_fields=["available"])

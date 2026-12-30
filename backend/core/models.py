@@ -101,6 +101,9 @@ class Business(m.Model):
     release_hour = m.PositiveSmallIntegerField(
         default=8, validators=[MinValueValidator(6), MaxValueValidator(10)]
     )
+    prepare_minutes = m.PositiveSmallIntegerField(default=0)
+    preorder = m.BooleanField(default=False)
+    buffer_minutes = m.PositiveSmallIntegerField(default=15)
     response_minutes = m.PositiveSmallIntegerField(default=10)
 
     def __str__(self):
@@ -136,6 +139,13 @@ class BreadType(m.Model):
 
 
 class Product(m.Model):
+    fresh_minutes = m.PositiveSmallIntegerField(null=True, blank=True)
+    made_to_order = m.BooleanField(default=False)
+    resource = m.CharField(max_length=60, blank=True)
+    first_minutes = m.PositiveSmallIntegerField(null=True, blank=True)
+    batch_size = m.PositiveSmallIntegerField(null=True, blank=True)
+    extra_minutes = m.PositiveSmallIntegerField(default=0)
+    allergens = m.CharField(max_length=300, blank=True)
     bread_type = m.ForeignKey(BreadType, m.PROTECT, null=True, blank=True)
     business = m.ForeignKey(Business, m.PROTECT, related_name="products")
     name = m.CharField(max_length=100)
@@ -228,6 +238,7 @@ class Address(m.Model):
 
 
 class Zone(m.Model):
+    transport_minutes = m.PositiveSmallIntegerField(default=0)
     business = m.ForeignKey(Business, m.CASCADE, related_name="zones")
     area = m.CharField(max_length=80)
     fee = m.PositiveIntegerField()
@@ -262,6 +273,8 @@ class Purchase(m.Model):
     operator = m.ForeignKey(
         Membership, m.PROTECT, null=True, related_name="assignments"
     )
+    promised_at = m.DateTimeField(null=True)
+    transport_minutes = m.PositiveSmallIntegerField(default=0)
     agreed_pickup = m.CharField(max_length=300, blank=True)
     quality_flagged_at = m.DateTimeField(null=True)
     cancel_requested_at = m.DateTimeField(null=True)
@@ -595,3 +608,39 @@ class Complaint(m.Model):
     reviewer = m.ForeignKey(User, m.PROTECT, null=True)
     decision = m.CharField(max_length=500, blank=True)
     resolved = m.DateTimeField(null=True)
+
+
+class ProductionSlot(m.Model):
+    business = m.ForeignKey(Business, m.PROTECT, related_name="production_slots")
+    start = m.DateTimeField()
+    end = m.DateTimeField()
+    capacity = m.PositiveIntegerField()
+    used = m.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            m.CheckConstraint(
+                condition=Q(end__gt=F("start"), used__lte=F("capacity")),
+                name="production_capacity",
+            )
+        ]
+
+
+class Work(m.Model):
+    purchase = m.ForeignKey(Purchase, m.PROTECT, related_name="work")
+    product = m.ForeignKey(Product, m.PROTECT)
+    slot = m.ForeignKey(ProductionSlot, m.PROTECT)
+    resource = m.CharField(max_length=60)
+    quantity = m.PositiveIntegerField()
+    start = m.DateTimeField()
+    end = m.DateTimeField()
+    actual_start = m.DateTimeField(null=True)
+    actual_end = m.DateTimeField(null=True)
+    fresh_minutes = m.PositiveSmallIntegerField()
+    released = m.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            m.CheckConstraint(condition=Q(end__gt=F("start")), name="work_duration")
+        ]
+        indexes = [m.Index(fields=["resource", "start", "end"])]

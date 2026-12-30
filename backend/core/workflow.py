@@ -31,6 +31,7 @@ from .models import (
     Shortfall,
     StockReview,
     Window,
+    Work,
     Zone,
 )
 
@@ -276,7 +277,7 @@ def checkout(user, data):
     require(len(products) == len(amounts), "محصول در دسترس نیست")
     total = sum(p.price * amounts[p.pk] for p in products)
     destination = area = ""
-    fee = 0
+    fee = transport = 0
     if "address" in data:
         require(not is_reservation, "رزرو فقط حضوری است")
         address = get_object_or_404(
@@ -290,6 +291,7 @@ def checkout(user, data):
         )
         require(zone, "خارج از محدوده ارسال")
         area, destination, fee = address.area, address.details, zone.fee
+        transport = zone.transport_minutes
         total += fee
     require(total == data["total"], "مبلغ تغییر کرده است")
     now = timezone.now()
@@ -303,7 +305,16 @@ def checkout(user, data):
             pk=data["entitlement"],
             consumed=False,
         )
-    deadline = now + timedelta(minutes=business.response_minutes)
+    planned = []
+    promised = cutoff = None
+    if not is_reservation:
+        from .production import schedule
+
+        deadline, cutoff, promised, planned = schedule(
+            business, products, amounts, data.get("production_slot"), transport, now
+        )
+    else:
+        require(not data.get("production_slot"), "شناسه زمان نامعتبر است")
     if is_reservation:
         policy = BookingPolicy.current()
         require(sum(amounts.values()) <= policy.per_order, "تعداد بیش از سقف رزرو است")
@@ -319,6 +330,11 @@ def checkout(user, data):
             selection=[(p, amounts[p.pk]) for p in products],
         )
         deadline = slot.end + timedelta(minutes=policy.grace)
+    if "expected_start" in data:
+        require(
+            cutoff == data["expected_start"],
+            "زمان تولید تغییر کرده است. دوباره بررسی کنید",
+        )
     item = Purchase.objects.create(
         customer=user,
         business=business,
@@ -326,7 +342,9 @@ def checkout(user, data):
         entitlement=credit,
         state="reserved" if slot else "pending",
         deadline=deadline,
-        original_cutoff=None if slot else deadline,
+        original_cutoff=cutoff,
+        promised_at=promised,
+        transport_minutes=transport,
         total=total,
         area=area,
         destination=destination,
@@ -334,6 +352,9 @@ def checkout(user, data):
         request_id=data["request_id"],
         fingerprint=fingerprint,
     )
+    for work in planned:
+        work.purchase = item
+    Work.objects.bulk_create(planned)
     for product in products:
         qty = amounts[product.pk]
         base = dict(
@@ -344,7 +365,7 @@ def checkout(user, data):
             name=product.name,
             units=product.units,
         )
-        if slot:
+        if slot or product.made_to_order:
             Line.objects.create(**base, quantity=qty)
             continue
         batches = (
@@ -352,7 +373,7 @@ def checkout(user, data):
             .filter(
                 product=product,
                 baked__lte=now,
-                fresh_until__gt=deadline,
+                fresh_until__gt=promised,
                 available__gt=0,
             )
             .order_by("fresh_until", "pk")
@@ -381,7 +402,10 @@ def release(item):
         slot.used -= sum(line.quantity * line.units for line in item.lines.all())
         slot.save(update_fields=["used"])
     else:
-        for line in item.lines.order_by("batch_id"):
+        from .production import release_work
+
+        release_work(item)
+        for line in item.lines.filter(batch__isnull=False).order_by("batch_id"):
             batch = Batch.objects.select_for_update().get(pk=line.batch_id)
             batch.available += line.quantity
             batch.save(update_fields=["available"])
@@ -424,9 +448,12 @@ def unconfirmed(item, reason, actor=None, courier=None):
 
 
 def flag_quality(item, now):
-    if (
-        item.quality_flagged_at
-        or not item.lines.filter(batch__fresh_until__lte=now).exists()
+    if item.quality_flagged_at or not (
+        item.lines.filter(batch__fresh_until__lte=now).exists()
+        or any(
+            w.actual_end + timedelta(minutes=w.fresh_minutes) <= now
+            for w in item.work.filter(actual_end__isnull=False)
+        )
     ):
         return False
     item.quality_flagged_at = now
@@ -449,7 +476,14 @@ def timeout_cancel(item, now):
 
 
 def cancel_accepted(item, user):
-    StockReview.objects.create(purchase=item)
+    from .production import release_work
+
+    release_work(item)
+    if (
+        item.lines.filter(batch__isnull=False).exists()
+        or item.work.filter(released=False).exists()
+    ):
+        StockReview.objects.create(purchase=item)
     item.cancel_requested_at = None
     return finish(item, user, "cancelled")
 
@@ -561,6 +595,28 @@ def transition(user, pk, data):
             item.changes += 1
             return finish(item, user, "reserved", "moved")
         raise PermissionDenied()
+    if action in ("start_work", "end_work"):
+        from .production import stage
+
+        require(data.get("work"), "مرحله لازم است")
+        if action == "start_work":
+            stage(item, data["work"], now)
+        else:
+            require(state == "preparing", "مرحله فعال نیست")
+            work = get_object_or_404(
+                Work,
+                purchase=item,
+                pk=data["work"],
+                actual_start__isnull=False,
+                actual_end=None,
+            )
+            work.actual_end = now
+            work.save(update_fields=["actual_end"])
+        return finish(item, user, "preparing", action)
+    if action == "prepare":
+        require(not item.work.exists(), "ابتدا مرحله تولید را ثبت کنید")
+    if action == "ready":
+        require(not item.work.filter(actual_end=None).exists(), "پخت تمام نشده است")
     if action in ("approve_cancel", "deny_cancel"):
         require(item.cancel_requested_at, "درخواست لغو یافت نشد")
         if action == "approve_cancel":

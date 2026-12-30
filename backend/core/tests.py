@@ -762,3 +762,57 @@ class WorkflowTests(APITestCase):
         self.assertIsNone(comment()["reply"])
         self.assertEqual(send("reply"), 409)
         self.assertEqual(ReplyRevision.objects.count(), 2)
+
+    def test_backward_schedule_and_release(self):
+        from .models import ProductionSlot, Work
+
+        self.shop.preorder = True
+        self.shop.save()
+        self.p.first_minutes = 10
+        self.p.made_to_order = True
+        self.p.batch_size = 2
+        self.p.extra_minutes = 5
+        self.p.fresh_minutes = 120
+        self.p.save()
+        slot = ProductionSlot.objects.create(
+            business=self.shop,
+            start=self.now,
+            end=self.now + timedelta(hours=2),
+            capacity=10,
+        )
+        self.data["production_slot"] = slot.pk
+        quote = self.client.post("/api/v1/quote", self.data, format="json")
+        self.assertEqual(quote.status_code, 200)
+        self.assertFalse(Work.objects.exists())
+        self.data["expected_start"] = quote.data["free_until"].isoformat()
+        row = self.post().data
+        job = Work.objects.get()
+        self.assertEqual(job.start, slot.end - timedelta(minutes=30))
+        self.assertEqual(job.end - job.start, timedelta(minutes=15))
+        self.data["request_id"] = str(uuid4())
+        self.assertEqual(self.post().status_code, 409)
+        del self.data["expected_start"]
+        second = self.post().data
+        self.assertEqual(Work.objects.get(purchase_id=second["id"]).end, job.start)
+        self.assertEqual(self.change(second, "cancel").status_code, 200)
+        slot.refresh_from_db()
+        self.assertEqual(slot.used, 3)
+        self.client.force_authenticate(self.owner)
+        row = self.change(row, "accept").data
+        row = self.change(row, "start_work", work=job.pk).data
+        self.assertEqual(self.change(row, "ready").status_code, 409)
+        row = self.change(row, "end_work", work=job.pk).data
+        self.assertEqual(self.change(row, "ready").data["state"], "ready")
+
+    def test_delivery_transport_freshness(self):
+        self.shop.city = "City"
+        self.shop.save()
+        self.shop.zones.create(area="A", fee=0, transport_minutes=120)
+        address = self.client.post(
+            "/api/v1/addresses",
+            dict(city="City", area="A", details="Door"),
+            format="json",
+        ).data
+        self.data["address"] = address["id"]
+        self.assertEqual(self.post().status_code, 409)
+        self.assertEqual(Batch.objects.get().available, 5)

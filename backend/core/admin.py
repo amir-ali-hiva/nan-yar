@@ -27,6 +27,7 @@ from .models import (
     Membership,
     ModerationTerm,
     Product,
+    ProductionSlot,
     Purchase,
     Receipt,
     Refund,
@@ -38,6 +39,7 @@ from .models import (
     Shortfall,
     StaffEvent,
     Window,
+    Work,
 )
 
 
@@ -279,7 +281,7 @@ class HandoverAdmin(History):
 
 
 site.register(BreadType)
-site.register([Entitlement, Shortfall, Shift], History)
+site.register([Entitlement, Shortfall, Shift, ProductionSlot, Work], History)
 
 
 @admin.register(AttendanceCase, site=site)

@@ -13,6 +13,7 @@ from core.payments import expire_corrections
 from core.workflow import expire, flag_quality, process_attendance, timeout_cancel
 from django.core.management.base import BaseCommand
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 
@@ -35,7 +36,11 @@ class Command(BaseCommand):
             state__in=["accepted", "preparing", "ready", "dispatched"]
         )
         due_ids = (
-            active.filter(quality_flagged_at=None, lines__batch__fresh_until__lte=now)
+            active.filter(
+                Q(lines__batch__fresh_until__lte=now)
+                | Q(work__actual_end__isnull=False),
+                quality_flagged_at=None,
+            )
             .values_list("pk", flat=True)
             .distinct()
         )

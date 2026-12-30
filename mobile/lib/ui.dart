@@ -23,6 +23,8 @@ String when(String stamp) {
 }
 
 const labels = {
+  'start_work': 'آغاز پخت',
+  'end_work': 'اتمام پخت',
   'badge_purchase': 'خرید تأییدشده',
   'badge_collection': 'دریافت نان تأییدشده',
   'badge_partial': 'تحویل ناقص',
