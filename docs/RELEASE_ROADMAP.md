@@ -54,7 +54,7 @@ Depends on 1.1. Covers H02 H03 H09 H10 M05 M07 and D41–52, D106–116.
 
 ### 1.3 Subsidized reservation lifecycle
 
-Partial handover, entitlement use and attendance review are implemented for controlled checks. Managed shift generation, release timing and emergency closure have initial checks. Pilot penalties and independent capacity pools remain open.
+Partial handover, entitlement use and attendance review are implemented for controlled checks. Managed shift generation, release timing and emergency closure have initial checks. Pilot penalty rules and capacity configuration sign-off remain open.
 
 Depends on 1.1 and seller permissions in 1.2. Covers H06 H07 H08 M03 M04 and D1–40.
 
@@ -96,6 +96,8 @@ Depends on 1.1–1.4 for identity and event attribution. Integrate finance repor
 P1.2 verification now includes multi-session logout and a foreground dialog test. Check propagation latency on pilot networks.
 
 P1.2 exceptional-access checks cover field selection, expiry and departure. Keep historical retention and support staffing as pilot prerequisites.
+
+P1.3 now includes an independent-line concurrency check and rollback of multi-bread bookings. Verify real shifts and shares before launch.
 
 ## P2 — Release qualification
 

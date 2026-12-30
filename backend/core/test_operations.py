@@ -352,3 +352,104 @@ class Operations(APITestCase):
                 self.client.post("/api/v1/purchases", req, format="json").status_code,
                 409,
             )
+
+    def test_pool_shift(self):
+        from unittest.mock import patch
+
+        now = timezone.localtime().replace(hour=9, minute=0, second=0, microsecond=0)
+        start = now + timedelta(hours=1)
+        BookingPolicy.objects.create(online_min=10, online_max=50)
+        a, b = [
+            Product.objects.create(name=name, price=10, business=self.shop)
+            for name in "AB"
+        ]
+        params = dict(
+            start=start.isoformat(),
+            end=(start + timedelta(minutes=70)).isoformat(),
+            minutes=30,
+            share=40,
+            total=10,
+            pools=[
+                dict(name="A", products=[a.pk], total=4),
+                dict(name="B", products=[b.pk], total=6),
+            ],
+        )
+        with patch("django.utils.timezone.now", return_value=now):
+            self.assertEqual(
+                self.client.post(self.path + "shifts", params, format="json").data[
+                    "windows"
+                ],
+                2,
+            )
+            for window in Window.objects.all():
+                self.assertEqual(window.capacity, 3)
+                self.assertEqual(
+                    sorted(window.pools.values_list("capacity", flat=True)), [1, 2]
+                )
+
+    def test_pool_atomic_booking_move_and_release(self):
+        a, b, c = [
+            Product.objects.create(name=name, price=10, units=units, business=self.shop)
+            for name, units in [("A", 2), ("B", 1), ("C", 1)]
+        ]
+
+        def create(hours, first=2, second=4):
+            params = dict(
+                start=(timezone.now() + timedelta(hours=hours)).isoformat(),
+                minutes=30,
+                capacity=6,
+                pools=[
+                    dict(name="Oven", products=[a.pk, b.pk], total=first),
+                    dict(name="Line", products=[c.pk], total=second),
+                ],
+            )
+            return self.client.post(self.path + "windows", params, format="json")
+
+        self.assertEqual(create(1, 2, 2).status_code, 409)
+        for h in (1, 2, 3):
+            self.assertEqual(
+                (create(h, 1, 5) if h == 2 else create(h)).status_code, 200
+            )
+        first, second, third = Window.objects.order_by("start")
+        pools = self.client.get("/api/v1/catalog").data[0]["windows"][0]["pools"]
+        self.assertEqual(sum(p["remaining"] for p in pools), 6)
+        self.client.force_authenticate(User.objects.create_user("09000000925"))
+
+        def book(*products):
+            return self.client.post(
+                "/api/v1/purchases",
+                dict(
+                    business=self.shop.pk,
+                    window=first.pk,
+                    total=10 * len(products),
+                    items=[dict(product=p.pk, quantity=1) for p in products],
+                    request_id=str(uuid4()),
+                ),
+                format="json",
+            )
+
+        self.assertEqual(book(c, a, b).status_code, 409)
+        self.assertEqual(
+            list(first.pools.order_by("pk").values_list("used", flat=True)), [0, 0]
+        )
+        order = book(a, c).data
+        self.assertEqual(
+            list(first.pools.order_by("pk").values_list("used", flat=True)), [2, 1]
+        )
+
+        def change(action, **fields):
+            return self.client.post(
+                f"/api/v1/purchases/{order['id']}/actions",
+                dict(version=order["version"], action=action, **fields),
+                format="json",
+            )
+
+        self.assertEqual(change("move", window=second.pk).status_code, 409)
+        self.assertEqual(Window.objects.get(pk=first.pk).used, 3)
+        order = change("move", window=third.pk).data
+        self.assertEqual(
+            list(third.pools.order_by("pk").values_list("used", flat=True)), [2, 1]
+        )
+        self.assertEqual(change("cancel").status_code, 200)
+        self.assertFalse(Window.objects.filter(used__gt=0).exists())
+        self.assertFalse(Window.objects.filter(pools__used__gt=0).exists())

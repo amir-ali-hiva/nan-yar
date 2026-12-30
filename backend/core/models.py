@@ -765,3 +765,23 @@ class AccessView(m.Model):
     actor = m.ForeignKey(User, m.PROTECT)
     at = m.DateTimeField(auto_now_add=True)
     fields = m.JSONField()
+
+
+class CapacityPool(m.Model):
+    window = m.ForeignKey(Window, m.PROTECT, related_name="pools")
+    name = m.CharField(max_length=60)
+    products = m.JSONField()
+    total = m.PositiveIntegerField()
+    capacity = m.PositiveIntegerField()
+    used = m.PositiveIntegerField(default=0, editable=False)
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(fields=["window", "name"], name="unique_pool"),
+            m.CheckConstraint(
+                condition=Q(
+                    used__lte=F("capacity"), capacity__gt=0, capacity__lte=F("total")
+                ),
+                name="pool_limit",
+            ),
+        ]

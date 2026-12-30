@@ -241,6 +241,9 @@ def reserve_window(
                     "سقف روزانه نوع نان تکمیل است",
                 )
     require(used + quantity <= policy.daily_loaves, "سهمیه تعداد نان روزانه کافی نیست")
+    from .capacity import allocate
+
+    allocate(slot, selection)
     slot.used += amount
     slot.save(update_fields=["used"])
     return slot
@@ -408,7 +411,11 @@ def checkout(user, data):
 def release(item):
     if item.window_id:
         slot = Window.objects.select_for_update().get(pk=item.window_id)
-        slot.used -= sum(line.quantity * line.units for line in item.lines.all())
+        from .capacity import allocate
+
+        lines = list(item.lines.all())
+        allocate(slot, [(line, line.quantity) for line in lines], -1)
+        slot.used -= sum(line.quantity * line.units for line in lines)
         slot.save(update_fields=["used"])
     else:
         from .production import release_work

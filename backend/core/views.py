@@ -8,6 +8,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .capacity import remaining
 from .models import (
     AddressAccess,
     Batch,
@@ -112,6 +113,7 @@ class Catalog(APIView):
                     "windows",
                     queryset=Window.objects.filter(start__gte=now)
                     .select_related("shift")
+                    .prefetch_related("pools")
                     .order_by("start"),
                 ),
             )
@@ -186,6 +188,7 @@ class Catalog(APIView):
                             start=w.start,
                             end=w.end,
                             remaining=w.capacity - w.used,
+                            pools=remaining(w),
                         )
                         for w in slots
                         if w.capacity > w.used
@@ -305,6 +308,7 @@ def show(item, user):
         items=[
             dict(
                 line=l.pk,
+                units=l.units,
                 stock=l.batch_id is not None,
                 delivered=l.delivered,
                 product_id=l.product_id,

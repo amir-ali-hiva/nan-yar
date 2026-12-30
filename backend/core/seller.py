@@ -264,12 +264,18 @@ class Manage(APIView):
                 not shop.windows.filter(start__lt=end, end__gt=start).exists(),
                 "این بازه با نوبت دیگری تداخل دارد",
             )
-            Window.objects.create(
+            from .capacity import definition, install
+
+            pools, capacity = definition(
+                shop, request.data.get("pools", []), data.validated_data["capacity"]
+            )
+            slot = Window.objects.create(
                 business=shop,
                 start=start,
                 end=end,
-                capacity=data.validated_data["capacity"],
+                capacity=capacity,
             )
+            install([slot], pools)
         else:
             return Response(status=404)
         return Response({"ok": True})

@@ -14,7 +14,7 @@ from .workflow import Conflict, checkout
 
 @skipUnlessDBFeature("has_select_for_update")
 class LastUnitTests(TransactionTestCase):
-    def race(self, kind):
+    def race(self, kind, independent=False):
         now = timezone.now()
         shop = Business.objects.create(kind=kind, approved=True)
         product = Product.objects.create(business=shop, price=10)
@@ -35,6 +35,17 @@ class LastUnitTests(TransactionTestCase):
                 end=now + timedelta(hours=2),
                 capacity=1,
             ).pk
+        if independent:
+            from .models import CapacityPool
+
+            window = Window.objects.get()
+            window.capacity = 5
+            window.save()
+            other = Product.objects.create(business=shop, price=10)
+            for p, n in [(product, 1), (other, 4)]:
+                CapacityPool.objects.create(
+                    window=window, products=[p.pk], name=str(p.pk), total=n, capacity=n
+                )
         users = [User.objects.create_user(str(i)) for i in range(5)]
         barrier = Barrier(len(users))
 
@@ -59,3 +70,11 @@ class LastUnitTests(TransactionTestCase):
     def test_capacity(self):
         self.race("subsidized")
         self.assertEqual(Window.objects.get().used, 1)
+
+    def test_independent_capacity(self):
+        self.race("subsidized", independent=True)
+        window = Window.objects.get()
+        self.assertEqual(window.used, 1)
+        self.assertEqual(
+            list(window.pools.order_by("pk").values_list("used", flat=True)), [1, 0]
+        )

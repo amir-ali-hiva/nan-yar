@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:qr_flutter/qr_flutter.dart';
 import 'checkout.dart';
+import 'capacity.dart';
 import 'amendment.dart';
 import 'api.dart';
 import 'ui.dart';
@@ -465,8 +466,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         total += n * (p['price'] as int);
       }
     }
+    final demand = <int, int>{
+      for (final p in products)
+        if ((counts[p['id']] ?? 0) > 0)
+          p['id']: counts[p['id']]! * (p['units'] as int? ?? 1)
+    };
     final canSend = items.isNotEmpty &&
-        (market || windows.any((w) => w['id'] == slots[id]));
+        (market ||
+            windows.any((w) => w['id'] == slots[id] && fitsWindow(w, demand)));
     return Card(
         margin: const EdgeInsets.only(bottom: 16),
         child: Padding(
@@ -512,9 +519,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       for (final w in windows)
                         ChoiceChip(
                             label: Text(
-                                '${when(w["start"])} • ${fa(w["remaining"])} واحد آزاد'),
+                                '${when(w["start"])} • ${fa(w["remaining"])} واحد آزاد\n${availability(w, products)}'),
                             selected: slots[id] == w['id'],
-                            onSelected: busy
+                            onSelected: busy || !fitsWindow(w, demand)
                                 ? null
                                 : (_) => setState(() {
                                       slots[id] = w['id'];
@@ -650,7 +657,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           builder: (c) =>
               SimpleDialog(title: const Text('زمان جدید'), children: [
                 for (final w in windows)
-                  if (w['id'] != order['window'])
+                  if (w['id'] != order['window'] &&
+                      fitsWindow(w, {
+                        for (final line in order['items'])
+                          line['product_id']: (line['quantity'] as int) *
+                              (line['units'] as int? ?? 1)
+                      }))
                     SimpleDialogOption(
                         onPressed: () => Navigator.pop(c, w['id']),
                         child: Text(when(w['start']))),

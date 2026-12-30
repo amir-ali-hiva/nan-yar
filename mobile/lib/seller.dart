@@ -201,6 +201,111 @@ class ShopControls extends StatelessWidget {
       if (data != null) await submit('batches', {...data, 'product': p['id']});
     }
 
+    Future<bool> choosePools(Json data, int total) async {
+      final products = (shop['products'] as List)
+          .cast<Json>()
+          .where((p) => p['active'] == true)
+          .toList();
+      if (products.length < 2) return true;
+      final pools = <Json>[];
+      final selected = <int>{};
+      int left = total;
+      final ok = await showDialog<bool>(
+          context: context,
+          builder: (c) => StatefulBuilder(builder: (c, update) {
+                final assigned =
+                    pools.expand((p) => p['products'] as List).toSet();
+                return AlertDialog(
+                    title: const Text('خطوط تولید'),
+                    content: SingleChildScrollView(
+                        child:
+                            Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text(pools.isEmpty
+                          ? 'پیش‌فرض یک ظرفیت مشترک است. برای تفکیک، نان‌های هر خط را انتخاب کنید.'
+                          : 'فقط نان‌های تخصیص‌یافته قابل رزرو خواهند بود.'),
+                      for (final pool in pools)
+                        ListTile(
+                            title: Text(
+                                '${pool["name"]} • ${fa(pool["total"])} واحد'),
+                            subtitle: Text(products
+                                .where(
+                                    (p) => pool['products'].contains(p['id']))
+                                .map((p) => p['name'])
+                                .join('، ')),
+                            trailing: IconButton(
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: () => update(() {
+                                      left += pool['total'] as int;
+                                      pools.remove(pool);
+                                    }))),
+                      Text('ظرفیت تخصیص‌نیافته • ${fa(left)}'),
+                      for (final p
+                          in products.where((p) => !assigned.contains(p['id'])))
+                        CheckboxListTile(
+                            value: selected.contains(p['id']),
+                            title: Text(p['name']),
+                            onChanged: (v) => update(() {
+                                  if (v == true) {
+                                    selected.add(p['id']);
+                                  } else {
+                                    selected.remove(p['id']);
+                                  }
+                                })),
+                      TextButton(
+                          onPressed: selected.isEmpty || left == 0
+                              ? null
+                              : () async {
+                                  final values = await collect(c, 'خط تولید',
+                                      {'name': 'نام خط', 'total': 'ظرفیت خط'},
+                                      numeric: {'total'},
+                                      initial: {'total': left});
+                                  if (values == null || !c.mounted) return;
+                                  if (values['total'] > left ||
+                                      pools.any(
+                                          (p) => p['name'] == values['name'])) {
+                                    await showDialog<void>(
+                                        context: c,
+                                        builder: (d) => AlertDialog(
+                                                title: const Text(
+                                                    'ظرفیت بیش از حد یا نام تکراری است'),
+                                                actions: [
+                                                  TextButton(
+                                                      onPressed: () =>
+                                                          Navigator.pop(d),
+                                                      child:
+                                                          const Text('بازگشت'))
+                                                ]));
+                                    return;
+                                  }
+                                  update(() {
+                                    pools.add({
+                                      ...values,
+                                      'products': selected.toList()
+                                    });
+                                    left -= values['total'] as int;
+                                    selected.clear();
+                                  });
+                                },
+                          child: const Text('ثبت خط'))
+                    ])),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(c),
+                          child: const Text('انصراف')),
+                      FilledButton(
+                          onPressed: selected.isNotEmpty ||
+                                  (pools.isNotEmpty && left != 0)
+                              ? null
+                              : () => Navigator.pop(c, true),
+                          child: Text(
+                              pools.isEmpty ? 'ظرفیت مشترک' : 'تأیید خطوط'))
+                    ]);
+              }));
+      if (ok != true) return false;
+      data['pools'] = pools;
+      return true;
+    }
+
     Future<void> window() async {
       final data = await collect(context, 'بازه جدید', {
         'delay': 'چند دقیقه دیگر شروع شود؟',
@@ -218,6 +323,8 @@ class ShopControls extends StatelessWidget {
           DateTime.now().toUtc().add(Duration(minutes: data.remove('delay')));
       data['start'] = DateTime.utc(t.year, t.month, t.day, t.hour, t.minute + 1)
           .toIso8601String();
+      if (!context.mounted || !await choosePools(data, data['capacity']))
+        return;
       await submit('windows', data);
     }
 
@@ -236,6 +343,7 @@ class ShopControls extends StatelessWidget {
           DateTime.now().toUtc().add(Duration(minutes: form.remove('delay')));
       final start = DateTime.utc(t.year, t.month, t.day, t.hour, t.minute + 1);
       final end = start.add(Duration(minutes: form.remove('duration')));
+      if (!context.mounted || !await choosePools(form, form['total'])) return;
       await submit('shifts', {
         ...form,
         'start': start.toIso8601String(),

@@ -63,7 +63,11 @@ def create_shift(shop, user, data, now):
         and policy.online_min <= values["share"] <= policy.online_max,
         "محدوده سهم آنلاین را مدیریت سامانه تعیین می‌کند",
     )
-    capacity = values["total"] * values["share"] // 100
+    from .capacity import definition, install
+
+    pools, capacity = definition(
+        shop, data.get("pools", []), values["total"], values["share"]
+    )
     require(capacity > 0, "ظرفیت آنلاین کافی نیست")
     require(
         not shop.shifts.filter(closed=None, start__lt=end, end__gt=start).exists(),
@@ -99,6 +103,7 @@ def create_shift(shop, user, data, now):
         start += duration
     require(slots, "هیچ بازه‌ای با مهلت مراجعه در شیفت جا نمی‌شود")
     Window.objects.bulk_create(slots)
+    install(slots, pools)
     return len(slots)
 
 
