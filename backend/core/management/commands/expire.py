@@ -21,6 +21,8 @@ from django.utils import timezone
 class Command(BaseCommand):
     def handle(self, *args, **kwargs):
         now = timezone.now()
+        from core.timing import expire_times
+        expire_times(now)
         sweep(now)
         process_attendance(now)
         expire_corrections(now)

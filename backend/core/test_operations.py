@@ -162,6 +162,8 @@ class Operations(APITestCase):
                 active_limit=1,
                 grace=10,
                 moves=2,
+                timing_minutes=15,
+                timing_limit=1,
                 cancel_response_minutes=10,
                 appeal_hours=24,
                 unseen_hours=48,

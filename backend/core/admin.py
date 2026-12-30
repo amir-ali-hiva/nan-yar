@@ -45,6 +45,7 @@ from .models import (
     Shift,
     Shortfall,
     StaffEvent,
+    TimingChange,
     Transfer,
     Window,
     Work,
@@ -152,6 +153,7 @@ class EventAdmin(History):
 
 
 site.register(Line, History)
+site.register(TimingChange, History)
 site.register(AddressAccess, History)
 site.register(CourierActivity, History)
 site.register(ReviewRevision, History)
@@ -434,8 +436,9 @@ class ReplyAdmin(Moderation):
 
 @admin.register(Complaint, site=site)
 class ComplaintAdmin(DisputeAdmin):
-    readonly_fields = ("purchase", "text", "opened", "reviewer", "resolved")
-    list_display = ("purchase", "opened", "resolved", "reviewer")
+    ordering = ("-urgent", "opened")
+    readonly_fields = ("purchase", "urgent", "text", "opened", "reviewer", "resolved")
+    list_display = ("purchase", "urgent", "opened", "resolved", "reviewer")
 
     def save_model(self, request, obj, form, change):
         from .reviews import customer_notice

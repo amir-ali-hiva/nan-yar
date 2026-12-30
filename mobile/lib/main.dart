@@ -650,6 +650,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         data['delivered'] = counts;
       }
     }
+    if (['timing_proposed', 'arrival_update', 'delay_cancel']
+        .contains(action)) {
+      if (!mounted) return;
+      final form = await collect(context, labels[action]!, {
+        if (action != 'delay_cancel')
+          'delay_minutes':
+              'دقیقه تأخیر از زمان تعهد یا اکنون، هرکدام دیرتر است',
+        'reason': 'علت تأخیر'
+      }, numeric: {
+        'delay_minutes'
+      });
+      if (form == null) return;
+      data.addAll(form);
+    }
     if (action == 'unconfirmed') {
       if (!mounted) return;
       final reason = await ask(context, 'علت تحویل بدون کد',
@@ -712,6 +726,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
     if ([
       'cancel',
+      'delay_cancel',
+      'accept_time',
+      'decline_time',
       'change_pickup',
       'accept_pickup',
       'decline_pickup',
@@ -832,7 +849,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final pendingCancel = row['cancel_requested'] == true;
     final proposal = row['amendment'];
     final pendingChange = proposal != null && proposal['outcome'] == '';
-    final actions = pendingChange
+    final timing = row['timing'];
+    final pendingTime = timing != null && timing['outcome'] == '';
+    final actions = pendingChange || pendingTime
         ? <String>[]
         : pendingCancel
             ? (seller
@@ -867,6 +886,32 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               Text(labels[state] ?? state),
               if (row['promised_at'] != null)
                 Text('زمان دریافت: ${when(row["promised_at"])}'),
+              if (timing != null)
+                Text(
+                    '${timing["outcome"] == "eta" ? "زمان تقریبی رسیدن" : "زمان پیشنهادی"} • ${when(timing["proposed"])} • ${timing["reason"]}'),
+              if (pendingTime)
+                Text(
+                    'مهلت پاسخ تا ${when(timing["expires"])} • رد یا بی‌پاسخی موجب لغو بدون جریمه می‌شود'),
+              Wrap(children: [
+                for (final a in [
+                  if (!seller && pendingTime) ...[
+                    'accept_time',
+                    'decline_time'
+                  ],
+                  if (seller &&
+                      !pendingTime &&
+                      !pendingChange &&
+                      !pendingCancel) ...[
+                    if (state == 'dispatched') 'arrival_update',
+                    if (row['can_delay'] == true && row['timing_left'] > 0)
+                      'timing_proposed',
+                    if (row['timing_left'] != null) 'delay_cancel'
+                  ]
+                ])
+                  TextButton(
+                      onPressed: busy ? null : () => change(row, a),
+                      child: Text(labels[a]!))
+              ]),
               if (seller && ['accepted', 'preparing'].contains(state))
                 for (final job in row['work'] ?? [])
                   ListTile(
@@ -896,6 +941,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     absorbing: busy, child: Assignment(row, shop, changeStaff)),
               if (shop != null &&
                   proposal == null &&
+                  !pendingTime &&
                   !pendingCancel &&
                   ['accepted', 'preparing', 'ready'].contains(state) &&
                   row['items'].any((l) => l['stock'] == true))
@@ -981,13 +1027,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                 await load();
                               });
                           },
-                    child: const Text('ثبت شکایت خصوصی'))
+                    child: Text(state == 'dispatched'
+                        ? 'درخواست فوری پشتیبانی'
+                        : 'ثبت شکایت خصوصی'))
               ],
               if (!seller &&
                   [
                     'completed',
                     'bakery_cancelled',
                     'stock_shortfall',
+                    'delay_cancelled',
                     'not_delivered'
                   ].contains(state))
                 AbsorbPointer(
@@ -1063,7 +1112,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 Text('محل دریافت فعلی • ${row["pickup"]}'),
               if (row['proposed_pickup'] != null)
                 Text('پیشنهاد فروشنده • ${row["proposed_pickup"]}'),
-              if (!pendingChange)
+              if (!pendingChange && !pendingTime)
                 for (final action in [
                   if (seller && row['can_change_pickup'] == true)
                     'change_pickup',

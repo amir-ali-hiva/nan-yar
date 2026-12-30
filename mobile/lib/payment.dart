@@ -260,6 +260,8 @@ Future<void> showSellerReport(BuildContext context, Json data) =>
                             'expired': 'منقضی',
                             'shortfalls': 'کسری',
                             'quality': 'هشدار کیفیت',
+                            'delays': 'تأخیرها',
+                            'missed_cancel': 'بی‌پاسخی به درخواست لغو',
                             'outstanding_stock': 'تسویه‌نشده موجودی',
                             'unconfirmed_starts': 'هشدار شروع تولید'
                           }.entries)

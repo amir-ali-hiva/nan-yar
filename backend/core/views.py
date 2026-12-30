@@ -54,10 +54,16 @@ class CheckoutInput(s.Serializer):
 
 
 class ActionInput(s.Serializer):
+    delay_minutes = s.IntegerField(min_value=1, max_value=10080, required=False)
     expected_late = s.BooleanField(required=False)
     action = s.ChoiceField(
         choices=[
             "cancel",
+            "timing_proposed",
+            "accept_time",
+            "decline_time",
+            "delay_cancel",
+            "arrival_update",
             "amend",
             "accept_change",
             "change_pickup",
@@ -229,6 +235,7 @@ CLOSED = (
     "excused",
     "bakery_cancelled",
     "stock_shortfall",
+    "delay_cancelled",
 )
 
 
@@ -250,6 +257,7 @@ def purchases():
         "receipt__refunds__reviews",
         "work",
         "complaints",
+        "timings",
     )
 
 
@@ -339,6 +347,25 @@ def show(item, user):
             if not reconcile or l.product_id not in released
         ],
     )
+    changes = sorted(item.timings.all(), key=lambda x: x.pk)
+    if changes:
+        change = changes[-1]
+        result["timing"] = dict(
+            original=change.original,
+            proposed=change.proposed,
+            reason=change.reason,
+            expires=change.expires,
+            outcome=change.outcome,
+        )
+    if (
+        not customer
+        and item.promised_at
+        and item.state in ("accepted", "preparing", "ready")
+    ):
+        result["timing_left"] = max(
+            0, BookingPolicy.current().timing_limit - len(changes)
+        )
+        result["can_delay"] = all(w.actual_end or w.released for w in jobs)
     change = getattr(item, "amendment", None)
     if change:
         result["amendment"] = dict(

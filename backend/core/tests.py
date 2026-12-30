@@ -1199,6 +1199,97 @@ class WorkflowTests(APITestCase):
         self.batch.refresh_from_db()
         self.assertEqual(self.batch.available, 2)
 
+    def delayed(self):
+        row = self.post().data
+        self.client.force_authenticate(self.owner)
+        row = self.change(row, "accept").data
+        self.assertEqual(
+            self.change(
+                row, "timing_proposed", delay_minutes=150, reason="Late"
+            ).status_code,
+            409,
+        )
+        proposed = self.change(
+            row, "timing_proposed", delay_minutes=30, reason="Late"
+        ).data
+        self.assertEqual(row["promised_at"], proposed["promised_at"])
+        self.assertEqual(self.change(proposed, "prepare").status_code, 409)
+        return proposed
+
+    def test_time_consent_and_limit(self):
+        row = self.delayed()
+        self.client.force_authenticate(self.customer)
+        changed = self.change(row, "accept_time").data
+        self.assertEqual(changed["promised_at"], row["timing"]["proposed"])
+        self.assertEqual(changed["free_until"], row["free_until"])
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(
+            self.change(
+                changed, "timing_proposed", delay_minutes=30, reason="Again"
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            self.change(changed, "delay_cancel", reason="Cannot deliver").data["state"],
+            "delay_cancelled",
+        )
+
+    def test_time_decline_and_service(self):
+        row = self.delayed()
+        self.client.force_authenticate(self.customer)
+        self.assertEqual(
+            self.change(row, "decline_time").data["state"], "delay_cancelled"
+        )
+        url = f"/api/v1/purchases/{row['id']}/reviews"
+        self.assertEqual(
+            self.client.post(
+                url, dict(product=self.p.pk, stars=2, text="Late"), format="json"
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            self.client.post(
+                url, dict(product=None, stars=2, text="Late"), format="json"
+            ).status_code,
+            200,
+        )
+
+    def test_time_timeout_reconciles_once(self):
+        from .models import StockReview
+        from .timing import expire_times
+
+        row = self.delayed()
+        for _ in range(2):
+            expire_times(row["timing"]["expires"])
+        self.assertEqual(Purchase.objects.get().state, "delay_cancelled")
+        self.assertEqual(StockReview.objects.count(), 1)
+        self.assertEqual(Batch.objects.get().available, 2)
+
+    def test_dispatched_eta_is_not_consent(self):
+        from .timing import expire_times
+
+        self.shop.city = "City"
+        self.shop.save()
+        self.shop.zones.create(area="A", fee=0)
+        self.data.update(
+            address=self.customer.address_set.create(
+                city="City", area="A", details="Unit"
+            ).pk
+        )
+        row = self.post().data
+        self.client.force_authenticate(self.owner)
+        for action in ("accept", "prepare", "ready", "dispatch"):
+            row = self.change(row, action).data
+        update = self.change(
+            row, "arrival_update", delay_minutes=60, reason="Traffic"
+        ).data
+        self.assertEqual(update["promised_at"], row["promised_at"])
+        expire_times(self.now + timedelta(days=1))
+        self.assertEqual(Purchase.objects.get().state, "dispatched")
+        self.assertEqual(
+            self.change(update, "delay_cancel", reason="Late").status_code, 409
+        )
+
     def test_delivery_transport_freshness(self):
         self.shop.city = "City"
         self.shop.save()

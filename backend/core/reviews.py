@@ -94,7 +94,8 @@ def summaries(shops, policy):
                 else "not_delivered"
                 if r.purchase.state == "not_delivered"
                 else "bakery_cancelled"
-                if r.purchase.state in ("bakery_cancelled", "stock_shortfall")
+                if r.purchase.state
+                in ("bakery_cancelled", "stock_shortfall", "delay_cancelled")
                 else "collection"
                 if r.purchase.window_id
                 else "purchase",
@@ -141,7 +142,13 @@ class Evaluate(APIView):
         policy = BookingPolicy.current()
         require(
             item.state
-            in ("completed", "not_delivered", "bakery_cancelled", "stock_shortfall"),
+            in (
+                "completed",
+                "not_delivered",
+                "bakery_cancelled",
+                "stock_shortfall",
+                "delay_cancelled",
+            ),
             "تحویل تأیید نشده است",
         )
         completed = item.events.get(action=item.state)
@@ -217,7 +224,9 @@ class Complaints(APIView):
     def post(self, request, pk):
         order = get_object_or_404(Purchase, pk=pk, customer=request.user)
         text = s.CharField(max_length=1000).run_validation(request.data.get("text"))
-        complaint = Complaint.objects.create(purchase=order, text=text)
+        complaint = Complaint.objects.create(
+            purchase=order, text=text, urgent=order.state == "dispatched"
+        )
         return Response({"id": complaint.pk}, 201)
 
 

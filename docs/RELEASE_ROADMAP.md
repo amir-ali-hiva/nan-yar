@@ -110,6 +110,8 @@ P1.5 courier corrections use a payment-only session after handover. Browser and 
 
 P1.4 and P1.6 verification covers the merchandise minimum, future ready stock, customer-weighted ratings and a nine-query catalog budget with preorders enabled. Performance under real load is unverified.
 
+D100–103 initial consent tests cover approval, independent proposal limits, decline, auto-expiry and transit protection. Production replanning and operational follow-up remain open.
+
 ## P2 — Release qualification
 
 | Gate | Required evidence |

@@ -23,6 +23,13 @@ String when(String stamp) {
 }
 
 const labels = {
+  'delay_cancelled': 'لغو به علت تأخیر فروشنده',
+  'timing_proposed': 'پیشنهاد زمان جدید',
+  'time_accepted': 'زمان جدید پذیرفته شد',
+  'delay_cancel': 'لغو با مسئولیت فروشنده به علت تأخیر',
+  'accept_time': 'پذیرش زمان جدید',
+  'decline_time': 'رد زمان و لغو سفارش',
+  'arrival_update': 'اعلام تأخیر پیک',
   'request_refund': 'درخواست بازپرداخت',
   'finance_requested': 'در انتظار پاسخ فروشنده',
   'finance_offered': 'در انتظار موافقت مشتری',

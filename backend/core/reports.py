@@ -23,6 +23,8 @@ def summarize(orders, detail):
             stock_review__isnull=False, stock_review__resolved__isnull=True
         ).count(),
         unconfirmed_starts=orders.filter(work__flagged=True).distinct().count(),
+        delays=orders.filter(timings__isnull=False).distinct().count(),
+        missed_cancel=orders.filter(events__action="cancel_timeout").distinct().count(),
         quality=orders.filter(quality_flagged_at__isnull=False).count(),
         sales=orders.filter(state="completed").aggregate(n=Sum("total", default=0))[
             "n"

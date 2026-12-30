@@ -83,3 +83,5 @@ POST `purchases/{id}/payment/request_refund` with amount, reason and request_id.
 After handover the verified collector can POST `grant`, `amount` and `reason` to `/courier/collection/correct/` in the same browser session until grant expiry. This endpoint provides no destination and creates a seller-review request. The original amount is unchanged pending approval.
 
 Seller fulfillment accepts optional minimum in toman before delivery fees. Catalog products return quality count and average. For a ready-stock preorder send production_slot and quote before purchase. Freshness must extend past the promise. Already baked goods consume stock and no oven capacity.
+
+Versioned purchase actions accept timing_proposed or arrival_update with reason and delay_minutes from the later of now and the current promise. Before dispatch use accept_time or decline_time. The first proposed change has a 15-minute response window by default. delay_cancel requires a seller reason and is unavailable after dispatch. In-transit complaints have urgent priority. The stored promise is independent of transit ETA.

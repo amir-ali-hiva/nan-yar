@@ -561,9 +561,28 @@ def transition(user, pk, data):
     action = data["action"]
     if state in ("pending", "reserved") and item.deadline <= now:
         return expire(item)
+    from .timing import propose_time, resolve_time
+
+    timing = item.timings.filter(resolved=None).first()
+    if timing and now >= timing.expires:
+        return resolve_time(item, timing, None, "expired", now)
     if timeout_cancel(item, now):
         return item
     require(data["version"] == item.version, "وضعیت تغییر کرده است")
+    if timing:
+        require(
+            customer and action in ("accept_time", "decline_time", "cancel"),
+            "پیشنهاد زمان در انتظار پاسخ مشتری است",
+        )
+        return resolve_time(
+            item,
+            timing,
+            user,
+            "accepted" if action == "accept_time" else "declined",
+            now,
+        )
+    if not customer and action in ("timing_proposed", "arrival_update", "delay_cancel"):
+        return propose_time(item, user, data, now)
     if (
         customer
         and state == "unconfirmed"

@@ -76,6 +76,10 @@ class BookingPolicy(m.Model):
     late_days = m.PositiveSmallIntegerField(
         default=30, validators=[MinValueValidator(1)]
     )
+    timing_minutes = m.PositiveSmallIntegerField(
+        default=15, validators=[MinValueValidator(1)]
+    )
+    timing_limit = m.PositiveSmallIntegerField(default=1)
     moves = m.PositiveSmallIntegerField(default=2)
 
     def clean(self):
@@ -664,6 +668,7 @@ class ContentReport(m.Model):
 
 
 class Complaint(m.Model):
+    urgent = m.BooleanField(default=False)
     purchase = m.ForeignKey(Purchase, m.PROTECT, related_name="complaints")
     text = m.CharField(max_length=1000)
     opened = m.DateTimeField(auto_now_add=True)
@@ -845,5 +850,26 @@ class RefundReview(m.Model):
                 fields=["refund"],
                 condition=Q(resolved=None),
                 name="one_active_refund_review",
+            )
+        ]
+
+
+class TimingChange(m.Model):
+    purchase = m.ForeignKey(Purchase, m.PROTECT, related_name="timings")
+    actor = m.ForeignKey(User, m.PROTECT)
+    original = m.DateTimeField()
+    proposed = m.DateTimeField()
+    reason = m.CharField(max_length=500)
+    created = m.DateTimeField(auto_now_add=True)
+    expires = m.DateTimeField(null=True)
+    resolved = m.DateTimeField(null=True)
+    outcome = m.CharField(max_length=20, blank=True)
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(
+                fields=["purchase"],
+                condition=Q(resolved=None),
+                name="one_active_timing",
             )
         ]
