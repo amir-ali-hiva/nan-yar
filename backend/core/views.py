@@ -20,6 +20,7 @@ from .models import (
 )
 from .payments import receipt_view
 from .reviews import summaries
+from .staff import roster
 from .workflow import checkout, code, transition
 
 
@@ -231,6 +232,13 @@ def show(item, user):
         ]
     if item.window_id is None and hasattr(item, "receipt"):
         result["receipt"] = receipt_view(item.receipt)
+    if not customer and item.state not in CLOSED:
+        result["first_name"] = (
+            item.customer.first_name.split()[0]
+            if item.customer.first_name.strip()
+            else ""
+        )
+        result["operator"] = item.operator_id
     if item.destination and item.state in (
         "accepted",
         "preparing",
@@ -240,7 +248,9 @@ def show(item, user):
         if customer:
             result["destination"] = item.destination
         elif item.business.members.filter(
-            active=True, user=user, role__in=["owner", "manager"]
+            Q(role__in=["owner", "manager"]) | Q(pk=item.operator_id, role="operator"),
+            active=True,
+            user=user,
         ).exists():
             AddressAccess.objects.create(actor=user, purchase=item)
             result["destination"] = item.destination
@@ -395,6 +405,8 @@ class Dashboard(APIView):
                     ),
                     name=m.business.name,
                     role=m.role,
+                    membership=m.pk,
+                    staff=roster(m),
                     purchases=[
                         show(item, request.user) for item in feed(items, request)
                     ],
@@ -409,6 +421,10 @@ class Profile(APIView):
             dict(
                 phone=request.user.username,
                 name=request.user.first_name,
+                can_apply=Membership.objects.filter(
+                    user=request.user, active=True, role="owner"
+                ).count()
+                < BookingPolicy.current().owner_limit,
                 owned=Membership.objects.filter(
                     user=request.user, active=True, role="owner"
                 )

@@ -21,6 +21,8 @@ class BookingPolicy(m.Model):
     cancel_response_minutes = m.PositiveSmallIntegerField(
         default=10, validators=[MinValueValidator(1)]
     )
+    staff_limit = m.PositiveSmallIntegerField(default=3)
+    owner_limit = m.PositiveSmallIntegerField(default=1)
     moves = m.PositiveSmallIntegerField(default=2)
 
     @classmethod
@@ -181,6 +183,9 @@ class Purchase(m.Model):
     failures = m.PositiveSmallIntegerField(default=0)
     blocked_until = m.DateTimeField(null=True)
     changes = m.PositiveSmallIntegerField(default=0)
+    operator = m.ForeignKey(
+        Membership, m.PROTECT, null=True, related_name="assignments"
+    )
     agreed_pickup = m.CharField(max_length=300, blank=True)
     quality_flagged_at = m.DateTimeField(null=True)
     cancel_requested_at = m.DateTimeField(null=True)
@@ -346,3 +351,33 @@ class HandoverCase(m.Model):
                 name="handover_reporter",
             )
         ]
+
+
+class Invitation(m.Model):
+    business = m.ForeignKey(Business, m.PROTECT, related_name="invitations")
+    owner = m.ForeignKey(User, m.PROTECT)
+    phone = m.CharField(max_length=11)
+    role = m.CharField(
+        max_length=12, choices=Membership._meta.get_field("role").choices[1:]
+    )
+    created = m.DateTimeField(auto_now_add=True)
+    closed = m.DateTimeField(null=True)
+    accepted = m.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(
+                fields=["business", "phone"],
+                condition=Q(closed=None),
+                name="one_pending_invitation",
+            )
+        ]
+
+
+class StaffEvent(m.Model):
+    business = m.ForeignKey(Business, m.PROTECT)
+    actor = m.ForeignKey(User, m.PROTECT, related_name="+")
+    member = m.ForeignKey(User, m.PROTECT, related_name="+")
+    owner = m.ForeignKey(User, m.PROTECT, related_name="+")
+    action = m.CharField(max_length=20)
+    at = m.DateTimeField(auto_now_add=True)

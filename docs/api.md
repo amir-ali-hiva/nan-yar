@@ -13,6 +13,8 @@ Use JSON under /api/v1 without trailing slashes. All routes except catalog and a
 | GET catalog | Approved unpaused businesses, available windows and products. |
 | GET, POST or PUT cart | List the signed-in customer's items or set product and quantity. Zero removes the product. POST items adds missing guest lines and returns preserved IDs for existing or ineligible products. Checkout removes matching cart lines only for submitted products. |
 | POST seller/apply | name, kind (subsidized, bakery or home), city, area and pickup. Approval is separate. |
+| GET staff | Pending invitations and latest membership events for this account. |
+| POST staff | action and id. For invite use business id, phone and role manager or operator. For accept, decline or withdraw use invitation id. For end use membership id. For assign use purchase id and operator membership id or null to unassign. |
 | GET seller | Active memberships, products and current business history. |
 | POST seller/{id}/pause | paused boolean. Existing orders remain visible to the seller. |
 | POST seller/{id}/products | name, price, ingredients, description, units, active. Include id for partial update. |

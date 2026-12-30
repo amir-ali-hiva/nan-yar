@@ -76,7 +76,9 @@ class Evaluation(s.Serializer):
 
 
 def moderate(text):
-    if re.search(r"\d[\s\d-]{6,}|https?://|www\.|@|\.ir\b|\.com\b", text, re.I):
+    if re.search(
+        r"\d[\s\d-]{6,}|https?://|www\.|@|\.ir\b|\.com\b", text, re.IGNORECASE
+    ):
         return False
     return not any(
         t.casefold() in text.casefold()

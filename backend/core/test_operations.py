@@ -159,6 +159,8 @@ class Operations(APITestCase):
                 grace=10,
                 moves=2,
                 cancel_response_minutes=10,
+                staff_limit=3,
+                owner_limit=1,
                 _save="Save",
             ),
         )
@@ -198,3 +200,48 @@ class Operations(APITestCase):
         )
         for name in ("window", "product", "batch", "membership"):
             self.assertEqual(browser.get(url + name + "/add/").status_code, 403)
+
+    def test_staff_assignment_and_revocation(self):
+        from .models import Purchase
+
+        staff = User.objects.create_user("09000000974")
+        buyer = User.objects.create_user("09000000975")
+
+        def act(action, pk, **fields):
+            return self.client.post(
+                "/api/v1/staff", dict(action=action, id=pk, **fields), format="json"
+            ).status_code
+
+        self.assertEqual(
+            act("invite", self.shop.pk, phone=staff.username, role="operator"), 200
+        )
+        invite = self.shop.invitations.get()
+        self.client.force_authenticate(buyer)
+        self.assertEqual(act("accept", invite.pk), 404)
+        self.client.force_authenticate(staff)
+        self.assertEqual(len(self.client.get("/api/v1/staff").data["incoming"]), 1)
+        self.assertEqual(act("accept", invite.pk), 200)
+        self.assertEqual(act("accept", invite.pk), 404)
+        member = Membership.objects.get(user=staff)
+        order = Purchase.objects.create(
+            business=self.shop,
+            customer=buyer,
+            state="accepted",
+            destination="Private",
+            request_id=uuid4(),
+            total=1,
+        )
+        path = f"/api/v1/purchases/{order.pk}"
+        self.assertNotIn("destination", self.client.get(path).data)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(act("assign", order.pk, operator=member.pk), 200)
+        self.client.force_authenticate(staff)
+        self.assertEqual(self.client.get(path).data["destination"], "Private")
+        self.assertEqual(act("end", member.pk), 200)
+        self.assertEqual(self.client.get(path).status_code, 404)
+        self.assertEqual(act("accept", invite.pk), 404)
+        self.assertEqual(
+            self.client.get("/api/v1/staff").data["events"][0]["action"], "ended"
+        )
+        order.refresh_from_db()
+        self.assertIsNone(order.operator_id)

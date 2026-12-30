@@ -14,6 +14,7 @@ from .models import (
     Dispute,
     Event,
     HandoverCase,
+    Invitation,
     Line,
     Membership,
     ModerationTerm,
@@ -22,6 +23,7 @@ from .models import (
     Receipt,
     Review,
     ReviewRevision,
+    StaffEvent,
     Window,
 )
 
@@ -163,11 +165,17 @@ class DisputeAdmin(admin.ModelAdmin):
         super().save_model(request, obj, form, change)
 
 
-site.register([Product, Window, Batch], History)
+site.register([Product, Window, Batch, StaffEvent, Invitation], History)
 
 
 @admin.register(Membership, site=site)
 class MembershipAdmin(admin.ModelAdmin):
+    def save_model(self, request, obj, form, change):
+        from .staff import end_membership
+
+        if not obj.active:
+            end_membership(request.user, obj)
+
     list_display = ("business", "user", "role", "active")
     readonly_fields = ("business", "user", "role")
 

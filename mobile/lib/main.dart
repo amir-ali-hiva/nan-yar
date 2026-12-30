@@ -5,6 +5,7 @@ import 'checkout.dart';
 import 'api.dart';
 import 'ui.dart';
 import 'seller.dart';
+import 'staff.dart';
 import 'payment.dart';
 import 'reviews.dart';
 import 'scan.dart';
@@ -50,6 +51,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   bool hidden = false;
   bool reload = false;
   void clearDetails() {
+    staff = null;
     addresses = [];
     businesses = [];
     history = [];
@@ -87,7 +89,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   String get journalKey => 'checkout-${Api.root}-${profile!["phone"]}';
   List<Json> addresses = [];
   List<Json> shops = [], history = [], businesses = [];
-  Json? profile;
+  Json? profile, staff;
+  Future<void> changeStaff(String action, int id, Json fields) => run(() async {
+        await api.call('staff', {'action': action, 'id': id, ...fields});
+        await load();
+      });
   bool busy = false, market = false;
   int tab = 0;
   String query = '';
@@ -165,6 +171,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       addresses = (await api.call('addresses') as List).cast<Json>();
       history = (await api.call('purchases') as List).cast<Json>();
       businesses = (await api.call('seller') as List).cast<Json>();
+      staff = await api.call('staff');
     }
   }
 
@@ -531,6 +538,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Widget purchase(Json row, {bool seller = false}) {
+    final shop = seller
+        ? businesses.firstWhere((b) => b['business'] == row['business'])
+        : null;
     final state = row['state'];
     final pendingCancel = row['cancel_requested'] == true;
     final actions = pendingCancel
@@ -562,6 +572,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               Text('${row["name"]} • شماره ${fa(row["id"])}',
                   style: Theme.of(context).textTheme.titleMedium),
               Text(labels[state] ?? state),
+              if (seller && row['first_name'] != null) Text(row['first_name']),
+              if (shop != null &&
+                  shop['role'] != 'operator' &&
+                  row['area'] != '' &&
+                  ['accepted', 'preparing', 'ready', 'dispatched']
+                      .contains(state))
+                AbsorbPointer(
+                    absorbing: busy, child: Assignment(row, shop, changeStaff)),
               if (pendingCancel)
                 const Text('درخواست لغو در انتظار پاسخ فروشنده'),
               if (row['quality_issue'] == true)
@@ -582,7 +600,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 Text('ارسال به ${row["area"]} • کرایه ${money(row["fee"])}'),
               if (row['destination'] != null) Text(row['destination']),
               if (row['contact'] != null) SelectableText(row['contact']),
-              if (seller && state == 'dispatched' && row['contact'] != null)
+              if (seller &&
+                  shop?['role'] != 'operator' &&
+                  state == 'dispatched' &&
+                  row['contact'] != null)
                 TextButton(
                     onPressed: busy ? null : () => courier(row),
                     child: const Text('صدور یا جایگزینی لینک پیک')),
@@ -773,7 +794,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             onPressed: busy ? null : () => address(),
             child: const Text('افزودن نشانی'))
       ]),
-      if (profile!['owned'] == null)
+      if (staff != null)
+        AbsorbPointer(absorbing: busy, child: StaffInbox(staff!, changeStaff)),
+      if (profile!['can_apply'] == true)
         TextButton(
             onPressed: busy
                 ? null
@@ -792,6 +815,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         const Divider(),
         Text('پنل فروش • ${business["name"]}',
             style: Theme.of(context).textTheme.titleLarge),
+        AbsorbPointer(absorbing: busy, child: Team(business, changeStaff)),
         if (business['role'] != 'operator')
           AbsorbPointer(
               absorbing: busy,

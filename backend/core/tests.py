@@ -323,7 +323,7 @@ class WorkflowTests(APITestCase):
         for user, path in [(self.customer, url), (self.owner, "/api/v1/seller")]:
             self.client.force_authenticate(user)
 
-            def page(suffix):
+            def page(suffix, path=path, user=user):
                 data = self.client.get(path + suffix).data
                 return data if user == self.customer else data[0]["purchases"]
 
@@ -505,8 +505,10 @@ class WorkflowTests(APITestCase):
         self.assertNotIn("receipt", done)
 
     def test_external_report_revokes_destination(self):
-        from django.test import Client
         from urllib.parse import urlsplit
+
+        from django.test import Client
+
         from .models import HandoverCase
 
         row = self.post().data

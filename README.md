@@ -37,7 +37,8 @@ Use a separate customer number such as `09000000009`. The bakery reservation own
 2. On another client, sign in as the corresponding seller. Accept the pickup order, start preparation and mark it ready. For a reservation, wait for the booked window.
 3. Refresh the customer history. Enter the customer's six-digit code or scan the QR on the seller device. For subsidized reservations, record handover separately after check-in.
 4. For delivery, add a neighborhood fee under seller controls and save a customer address with exactly the same city and neighborhood. Select it at checkout. Dispatch after marking ready. The owner or manager can create a private courier link. Open it in a separate browser on the same host, request the courier code, verify it and use the customer's handover code at delivery. An emulator URL using 10.0.2.2 needs the equivalent loopback host when testing on the PC.
-5. Sellers can record collection separately from delivery. Customers can confirm or contest receipts and submit service and product reviews after handover. Review text flagged by configured terms or basic contact detection awaits admin review.
+5. An owner can invite a manager or operator from the team section. Sign in with the invited synthetic number and accept in the account tab. Assign an operator from an active delivery order. Refresh the second client after any membership change.
+6. Sellers can record collection separately from delivery. Customers can confirm or contest receipts and submit service and product reviews after handover. Review text flagged by configured terms or basic contact detection awaits admin review.
 
 ## Private administration
 
@@ -69,4 +70,4 @@ The deployment check leaves HSTS subdomains and preloading disabled by default. 
 
 ## Release gaps
 
-Outstanding work includes photo uploads, mapped discovery and radius-based fees, delegated staff workflows, ownership changes, automatic shifts and shared production scheduling, pre-orders, partial handovers, amendments, late cancellations, courier extensions, payment corrections and refunds, seller replies and advanced moderation, management-period ratings, appeals, penalties, delivery reminders, production integrations, broader admin controls, final branding, device testing and deployment rehearsals. Do not launch the pilot from this build.
+Outstanding work includes photo uploads, mapped discovery and radius-based fees, ownership changes, automatic shifts and shared production scheduling, pre-orders, partial handovers, amendments, late cancellations, courier extensions, payment corrections and refunds, seller replies and advanced moderation, management-period ratings, appeals, penalties, delivery reminders, production integrations, broader admin controls, final branding, device testing and deployment rehearsals. Do not launch the pilot from this build.

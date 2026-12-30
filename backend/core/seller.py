@@ -8,7 +8,17 @@ from rest_framework import serializers as s
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Address, Batch, Business, Membership, Notice, Product, Window, Zone
+from .models import (
+    Address,
+    Batch,
+    BookingPolicy,
+    Business,
+    Membership,
+    Notice,
+    Product,
+    Window,
+    Zone,
+)
 from .workflow import require
 
 
@@ -24,9 +34,8 @@ class Apply(APIView):
     def post(self, request):
         user = User.objects.select_for_update().get(pk=request.user.pk)
         require(
-            not Membership.objects.filter(
-                user=user, role="owner", active=True
-            ).exists(),
+            Membership.objects.filter(user=user, role="owner", active=True).count()
+            < BookingPolicy.current().owner_limit,
             "یک درخواست یا فروشگاه فعال دارید",
         )
         data = Application(data=request.data)
