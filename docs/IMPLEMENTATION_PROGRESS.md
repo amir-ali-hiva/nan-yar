@@ -6,7 +6,11 @@ Baseline [audit](AUDIT.md) and [roadmap](RELEASE_ROADMAP.md). Implementation app
 
 The [re-audit](RELEASE_REVIEW.md) covers all 24 findings. Next inputs are approved pilot configuration, evidence access and retention rules, Android build and test devices, and staging provider availability. Continue using synthetic data only.
 
-Through migration 0036 the controlled-test implementation includes support grants, session revocation, independent lines, reservation cutoffs and local notification processing. Gate A and Gate B are still open. Android tools, staging push, pilot parameters, and historical retention remain unresolved. D127 was subsequently approved by the owner. Historical notes below describe their respective commits.
+Through migration 0037 the controlled-test implementation includes support grants, session revocation, independent lines, reservation cutoffs and local notification processing. Gate A and Gate B are still open. Android tools, staging push, pilot parameters, and historical retention remain unresolved. D127 was subsequently approved by the owner. Historical notes below describe their respective commits.
+
+## H03 and D79 seller response limits
+
+Migration 0037 adds separate administrator-configurable home and independent bakery response ranges. Seller settings validate the range and new commitments clamp existing preferences without changing prior deadlines. The general business form no longer edits timing settings. Regression covers both APIs and preserved deadlines. PostgreSQL 97 passed, SQLite 90 passed with seven concurrency skips, Flutter 13 passed, Dart analysis and migration drift checks passed.
 
 ## M05 nearby discovery
 

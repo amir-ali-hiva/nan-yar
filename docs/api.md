@@ -99,3 +99,5 @@ When catalog ratings.has_more is true, GET `catalog/{shop}/comments?before={last
 The `amend` action can propose a made-to-order substitute for a batch line when a production slot ends at the original handover and capacity and freshness permit. The expiry is capped by production start. Proposed substitute data carries work and a null batch for this path. Production cannot start before consent. Removal, rejection or expiry releases its reservation.
 
 Amendment original ingredients and allergens reflect checkout as of 0036. Null means unavailable on legacy lines. Blank means no declaration was supplied. Neither implies absence of allergens.
+
+The seller dashboard includes response_bounds as inclusive minimum and maximum minutes. Fulfillment and catalog response_minutes use the effective current value. Existing order deadlines are frozen.

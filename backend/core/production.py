@@ -4,7 +4,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers as s
 
-from .models import ProductionSlot, Work
+from .models import BookingPolicy, ProductionSlot, Work
 from .workflow import require
 
 
@@ -52,7 +52,7 @@ def schedule(shop, products, amounts, slot_id, transport, now):
         "فروشگاه در حال حاضر بسته است",
     )
     deadline = (opening.start if scheduled and not serving else now) + timedelta(
-        minutes=shop.response_minutes
+        minutes=BookingPolicy.current().response_for(shop)
     )
     if not slot_id:
         require(not made, "زمان تولید را انتخاب کنید")

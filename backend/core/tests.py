@@ -1390,6 +1390,48 @@ class WorkflowTests(APITestCase):
             self.change(update, "delay_cancel", reason="Late").status_code, 409
         )
 
+    def test_response_range_changes_only_future_promises(self):
+        from .models import BookingPolicy
+        from django.core.exceptions import ValidationError
+
+        original = self.post().data
+        order = Purchase.objects.get(pk=original["id"])
+        deadline = order.deadline
+        policy = BookingPolicy(home_response_min=25, home_response_max=12)
+        with self.assertRaises(ValidationError):
+            policy.full_clean()
+        policy.home_response_max = 30
+        policy.save()
+        self.assertEqual(
+            self.client.get("/api/v1/catalog").data[0]["response_minutes"], 25
+        )
+        order.refresh_from_db()
+        self.assertEqual(order.deadline, deadline)
+        self.client.force_authenticate(self.owner)
+        dashboard = self.client.get("/api/v1/seller").data[0]
+        data = dashboard["fulfillment"]
+        self.assertEqual(data["response_minutes"], 25)
+        path = f"/api/v1/seller/{self.shop.pk}/fulfillment"
+        self.assertEqual(
+            self.client.post(
+                path, dict(data, response_minutes=24), format="json"
+            ).status_code,
+            400,
+        )
+        self.assertEqual(self.client.post(path, data, format="json").status_code, 200)
+        self.client.force_authenticate(self.customer)
+        self.data.update(
+            request_id=str(uuid4()),
+            items=[dict(product=self.p.pk, quantity=1)],
+            total=10,
+        )
+        result = self.post()
+        self.assertEqual(result.status_code, 201, result.data)
+        self.assertGreaterEqual(
+            Purchase.objects.get(pk=result.data["id"]).deadline,
+            self.now + timedelta(minutes=25),
+        )
+
     def test_category_freshness(self):
         from django.core.exceptions import ValidationError
 

@@ -146,7 +146,7 @@ class Catalog(APIView):
         )
         ratings = summaries(shops, policy)
         for shop in shops:
-            cutoff = now + timedelta(minutes=shop.response_minutes)
+            cutoff = now + timedelta(minutes=policy.response_for(shop))
             start = now + timedelta(minutes=shop.lead_minutes)
             slots = shop.windows.all()
             result.append(
@@ -184,7 +184,7 @@ class Catalog(APIView):
                     if shop.preorder
                     else [],
                     minimum=shop.minimum,
-                    response_minutes=shop.response_minutes,
+                    response_minutes=policy.response_for(shop),
                     lead_minutes=shop.lead_minutes,
                     zones=[dict(area=z.area, fee=z.fee) for z in shop.zones.all()],
                     ratings=ratings[shop.pk],
@@ -639,6 +639,7 @@ class Action(APIView):
 
 class Dashboard(APIView):
     def get(self, request):
+        policy = BookingPolicy.current()
         result = []
         for m in Membership.objects.filter(
             user=request.user, active=True, business__approved=True
@@ -723,8 +724,11 @@ class Dashboard(APIView):
                     )
                     if m.role == "owner" and m.business.kind == "home"
                     else None,
+                    response_bounds=policy.response_bounds(m.business.kind),
                     fulfillment={
-                        key: getattr(m.business, key)
+                        key: policy.response_for(m.business)
+                        if key == "response_minutes"
+                        else getattr(m.business, key)
                         for key in (
                             "minimum",
                             "prepare_minutes",

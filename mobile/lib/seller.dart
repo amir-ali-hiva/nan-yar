@@ -480,11 +480,12 @@ class ShopControls extends StatelessWidget {
                 submit('fulfillment', {...shop['fulfillment'], 'preorder': v})),
         TextButton(
             onPressed: () async {
-              const fields = {
+              final bounds = shop['response_bounds'];
+              final fields = {
                 'minimum': 'حداقل مبلغ کالا به تومان',
                 'prepare_minutes': 'زمان آماده‌سازی به دقیقه',
                 'buffer_minutes': 'حاشیه زمانی',
-                'response_minutes': 'مهلت پاسخ'
+                'response_minutes': 'مهلت پاسخ از ${bounds[0]} تا ${bounds[1]}'
               };
               final form = await collect(
                   context, 'مبلغ و زمان‌بندی به دقیقه', fields,

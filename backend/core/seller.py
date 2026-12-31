@@ -41,8 +41,10 @@ class Apply(APIView):
         )
         data = Application(data=request.data)
         data.is_valid(raise_exception=True)
+        kind = data.validated_data["kind"]
+        defaults = Business(kind=kind, response_minutes=20 if kind == "home" else 10)
         shop = data.save(
-            response_minutes=20 if data.validated_data["kind"] == "home" else 10
+            response_minutes=BookingPolicy.current().response_for(defaults)
         )
         Membership.objects.create(user=user, business=shop, role="owner")
         return Response({"id": shop.pk, "approved": False}, 201)
@@ -260,9 +262,9 @@ class Manage(APIView):
             shop.buffer_minutes = s.IntegerField(
                 min_value=0, max_value=1440
             ).run_validation(request.data.get("buffer_minutes"))
-            home = shop.kind == "home"
+            low, high = BookingPolicy.current().response_bounds(shop.kind)
             shop.response_minutes = s.IntegerField(
-                min_value=10 if home else 5, max_value=30 if home else 20
+                min_value=low, max_value=high
             ).run_validation(request.data.get("response_minutes"))
             shop.save()
             return Response({"ok": True})
@@ -366,7 +368,8 @@ class Manage(APIView):
             )
             require(
                 baked <= now
-                and fresh_until > now + timedelta(minutes=shop.response_minutes),
+                and fresh_until
+                > now + timedelta(minutes=BookingPolicy.current().response_for(shop)),
                 "زمان پخت یا مهلت تازگی معتبر نیست",
             )
             batch = Batch.objects.create(

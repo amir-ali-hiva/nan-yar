@@ -156,6 +156,10 @@ class Operations(APITestCase):
         browser.post(
             url + "bookingpolicy/add/",
             dict(
+                home_response_min=10,
+                home_response_max=30,
+                bakery_response_min=5,
+                bakery_response_max=20,
                 per_order=6,
                 daily_count=2,
                 daily_loaves=10,

@@ -5,6 +5,35 @@ from django.db.models import F, Q
 
 
 class BookingPolicy(m.Model):
+    home_response_min = m.PositiveSmallIntegerField(default=10)
+    home_response_max = m.PositiveSmallIntegerField(default=30)
+    bakery_response_min = m.PositiveSmallIntegerField(default=5)
+    bakery_response_max = m.PositiveSmallIntegerField(default=20)
+
+    class Meta:
+        constraints = [
+            m.CheckConstraint(
+                condition=Q(
+                    home_response_min__gte=1,
+                    home_response_max__gte=F("home_response_min"),
+                    bakery_response_min__gte=1,
+                    bakery_response_max__gte=F("bakery_response_min"),
+                ),
+                name="positive_response_ranges",
+            )
+        ]
+
+    def response_bounds(self, kind):
+        if kind == "home":
+            return self.home_response_min, self.home_response_max
+        return self.bakery_response_min, self.bakery_response_max
+
+    def response_for(self, shop):
+        if shop.kind == "subsidized":
+            return shop.response_minutes
+        low, high = self.response_bounds(shop.kind)
+        return min(high, max(low, shop.response_minutes))
+
     per_order = m.PositiveSmallIntegerField(
         default=5, validators=[MinValueValidator(1)]
     )

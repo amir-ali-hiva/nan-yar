@@ -94,6 +94,10 @@ site.register(TOTPDevice)
 @admin.register(Business, site=site)
 class BusinessAdmin(admin.ModelAdmin):
     readonly_fields = (
+        "response_minutes",
+        "prepare_minutes",
+        "buffer_minutes",
+        "preorder",
         "shared_stock",
         "minimum",
         "visibility",
