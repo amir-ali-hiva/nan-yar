@@ -1,5 +1,7 @@
 # NanYar V1 technical audit
 
+This is the historical baseline. See the [31 December re-audit](RELEASE_REVIEW.md) for current evidence and outstanding checks.
+
 30 December 2026 · Windows · commit `2452edd0ab309ce469363b869bd5d5ea205ddacb`
 
 **Release decision — hold the pilot.** A real Dart client completed one local pickup transaction against Django. The current system can lose visibility of live commitments, change a promised pickup location, and complete an order beyond the batch quality limit. Critical communications, exception handling and financial remedies remain incomplete. Neither Android build reached compilation.

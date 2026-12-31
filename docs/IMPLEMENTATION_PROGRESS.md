@@ -2,7 +2,9 @@
 
 Baseline [audit](AUDIT.md) and [roadmap](RELEASE_ROADMAP.md). Implementation approved with local-only SMS simulation. Public deployment remains on hold.
 
-## Current milestone — P1 shared services and business workflows
+## Current milestone — P1 acceptance and P2 qualification
+
+The [re-audit](RELEASE_REVIEW.md) covers all 24 findings. Next inputs are approved pilot configuration, evidence access and retention rules, Android build and test devices, and staging provider availability. Continue using synthetic data only.
 
 Through migration 0036 the controlled-test implementation includes support grants, session revocation, independent lines, reservation cutoffs and local notification processing. Gate A and Gate B are still open. Android tools, staging push, pilot parameters, and historical retention remain unresolved. D127 was subsequently approved by the owner. Historical notes below describe their respective commits.
 

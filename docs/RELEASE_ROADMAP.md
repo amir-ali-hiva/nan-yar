@@ -2,7 +2,7 @@
 
 30 December 2026 · Approved for implementation · Baseline [technical audit](AUDIT.md) at `2452edd`
 
-**Hold deployment.** Track execution in [implementation progress](IMPLEMENTATION_PROGRESS.md). V1 accepts local OTP simulation with synthetic accounts, no SMS credentials, verified expiry and replay protection, and no mock codes outside loopback development. Public deployment remains separate and requires a secure means of proving phone control. Priorities order delivery. All confirmed V1 workflows remain in scope. Workstream owners below are suggested responsibilities. Calendar estimates require staffing, pilot volume and provider decisions.
+**Hold deployment.** See the [current re-audit](RELEASE_REVIEW.md) for test coverage and open acceptance work. Track execution in [implementation progress](IMPLEMENTATION_PROGRESS.md). V1 accepts local OTP simulation with synthetic accounts, no SMS credentials, verified expiry and replay protection, and no mock codes outside loopback development. Public deployment remains separate and requires a secure means of proving phone control. Priorities order delivery. All confirmed V1 workflows remain in scope. Workstream owners below are suggested responsibilities. Calendar estimates require staffing, pilot volume and provider decisions.
 
 ## Decisions and prerequisites
 
@@ -63,7 +63,7 @@ Depends on 1.1 and seller permissions in 1.2. Covers H06 H07 H08 M03 M04 and D1�
 
 ### 1.4 Marketplace, discovery and delivery
 
-A marketplace quote, dated production slots and shared-resource scheduling now have initial regression tests. Verified courier extensions and isolated post-handover collection have API tests. One ready-made amendment now supports reductions, alternative holds and removal. Delay recovery and production-backed substitution remain open.
+A marketplace quote, dated production slots and shared-resource scheduling now have initial regression tests. Verified courier extensions and isolated post-handover collection have API tests. One ready-made amendment now supports reductions, alternative holds and removal. Conditional production substitution and buffer recovery are tested below. Cross-shift recovery remains open.
 
 Depends on 1.1–1.2. Can proceed alongside 1.3. Covers H04 H05 H10 M02–M05 and D77–118.
 

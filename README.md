@@ -57,6 +57,16 @@ Set fulfillment timing, enable pre-orders and add a production interval. On a pr
 
 Set both online share bounds in the booking policy to enable managed shifts. A seller can set the booking horizon, release hour and lead time before adding shifts. Capacity is per window and the grace period must fit before closing. Existing legacy windows remain on record but are unavailable for new bookings once the maximum share is configured. Use a fresh synthetic business or non-overlapping intervals. Without configured share bounds, manual demo slots remain available.
 
+Use the catalog sort menu to choose a saved address. Shops with published coordinates show straight-line distance when the address has coordinates. Other shops use visible neighborhood and city matches. This sorting does not change delivery quotes.
+
+### Batch entry and substitutions
+
+In the MFA console, set a bread type’s minimum, default and maximum freshness together in minutes or leave all three empty. These are product quality targets. Choose the type and permitted product override in the seller editor. Enter ingredients and declared allergens. Existing orders retain the declarations recorded at checkout from migration 0036 onward.
+
+For separate inventory, enter the batch total, online share and minutes since baking. Only free stock can change channels. Changing shared inventory mode affects future batches. Record walk-in sales against the relevant batch. For a ready stock shortfall, a compatible production substitute needs a pre-order slot ending at the promised handover. The customer may remove it or explicitly accept it. Unapproved work cannot start.
+
+Before upgrading a populated copy, check each legacy production job has exactly one matching batch-free line by order, product and quantity. Migration 0035 stops on an inconsistent match. Investigate the original order and reconcile on an isolated copy before retrying. Retain an independently tested backup.
+
 ## Private administration
 
 In a private interactive terminal, use `python backend/manage.py createsuperuser` and then `python backend/manage.py enroll_admin USERNAME` with the same interpreter and settings. Scan the QR with an authenticator and verify the code. Do not copy enrollment output to logs. Use the next code to log in at http://127.0.0.1:8000/admin/. Approve demo seller applications only after checking them. The initial local booking defaults of 5 loaves per reservation, 10 daily, two reservations per day and one simultaneous reservation are configurable examples for testing.
@@ -75,7 +85,7 @@ flutter test --no-pub
 flutter build apk --debug --no-pub
 ```
 
-Use the absolute Dart SDK executable path for RUN_DART_SMOKE if only dart.bat is available. The optional smoke test starts a temporary local Django server, exercises the mobile HTTP client against a separate test database and closes it. To include row-lock concurrency tests, set PGDATABASE, PGUSER, PGPASSWORD, PGHOST and PGPORT to an isolated PostgreSQL test instance with database creation permission. PGSSLMODE defaults to verify-full. Use disable only on a disposable loopback test instance. SQLite skips these two tests.
+Use the absolute Dart SDK executable path for RUN_DART_SMOKE if only dart.bat is available. The optional smoke test starts a temporary local Django server, exercises the mobile HTTP client against a separate test database and closes it. To include row-lock concurrency tests, set PGDATABASE, PGUSER, PGPASSWORD, PGHOST and PGPORT to an isolated PostgreSQL test instance with database creation permission. PGSSLMODE defaults to verify-full. Use disable only on a disposable loopback test instance. SQLite skips the seven PostgreSQL lock tests. The Django suite also runs a synthetic 0021 upgrade in the disposable test database. Never run migration rehearsal against customer data.
 
 The pull request and manual [verification workflow](.github/workflows/verify.yml) runs PostgreSQL tests, Dart analysis, Flutter tests and a debug APK build on an Android-capable runner. It has not been run remotely. The example database password is only for the ephemeral CI service.
 
@@ -93,4 +103,4 @@ Run `./scripts/build-release.ps1 -ApiUrl $ApprovedHttpsEndpoint` on Windows with
 
 ## Release gaps
 
-Outstanding work includes photo uploads, mapped discovery, delay replanning and alternative resources, production-backed substitutions, financial evidence, moderation appeals and escalation, penalties, delivery reminders, production integrations, broader admin controls, final branding, device testing and deployment rehearsals. Do not launch the pilot from this build.
+The [re-audit](docs/RELEASE_REVIEW.md) lists evidence and remaining checks for every baseline finding. Pending work includes product photos, mapped discovery, cross-shift delay recovery, private identity and dispute evidence, retention, approved penalty tiers, real push delivery, Android qualification and recovery rehearsals. Use synthetic accounts only. Public deployment and a real pilot have not been approved.
