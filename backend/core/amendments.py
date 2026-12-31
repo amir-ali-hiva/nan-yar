@@ -57,8 +57,8 @@ def propose(order, user, data, now):
                 name=line.name,
                 quantity=line.quantity,
                 price=line.price,
-                ingredients=line.product.ingredients,
-                allergens=line.product.allergens,
+                ingredients=line.ingredients,
+                allergens=line.allergens,
             )
         )
         change = changes.get(line.pk)
@@ -188,6 +188,8 @@ def resolve(order, user, outcome, removed=()):
                         work_id=alt.get("work"),
                         product_id=alt["product"],
                         name=alt["name"],
+                        ingredients=alt["ingredients"],
+                        allergens=alt["allergens"],
                         price=alt["price"],
                         quantity=alt["quantity"],
                         units=1,

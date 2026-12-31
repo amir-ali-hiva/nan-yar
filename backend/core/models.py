@@ -402,6 +402,8 @@ class AddressAccess(m.Model):
 
 
 class Line(m.Model):
+    ingredients = m.TextField(null=True)
+    allergens = m.CharField(max_length=300, null=True)
     work = m.OneToOneField("Work", m.PROTECT, null=True, related_name="order_line")
     purchase = m.ForeignKey(Purchase, m.CASCADE, related_name="lines")
     product = m.ForeignKey(Product, m.PROTECT)

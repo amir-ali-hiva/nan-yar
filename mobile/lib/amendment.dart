@@ -119,8 +119,28 @@ class _AmendmentState extends State<AmendmentCard> {
                   }),
           title: Text(
               'جایگزین: ${alt["name"]} × ${fa(alt["quantity"])} • ${money(alt["price"])}'),
-          subtitle: Text(
-              'ترکیبات قبلی: ${item["ingredients"]} • حساسیت‌زا: ${item["allergens"]}\nترکیبات جدید: ${alt["ingredients"]} • حساسیت‌زا: ${alt["allergens"]}')));
+          subtitle:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final field in ['ingredients', 'allergens'])
+              Builder(builder: (context) {
+                final label =
+                    field == 'ingredients' ? 'ترکیبات' : 'مواد حساسیت‌زا';
+                final String before = item[field] ?? '';
+                final String after = alt[field] ?? '';
+                return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (before != after)
+                        Text('تغییر در $label',
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
+                      Text(
+                          '$label قبلی • ${before.isEmpty ? "ثبت نشده" : before}'),
+                      Text(
+                          '$label جایگزین • ${after.isEmpty ? "ثبت نشده" : after}')
+                    ]);
+              })
+          ])));
     }
     final fee = widget.row['fee'] as int;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

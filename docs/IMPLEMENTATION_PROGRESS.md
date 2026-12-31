@@ -4,7 +4,11 @@ Baseline [audit](AUDIT.md) and [roadmap](RELEASE_ROADMAP.md). Implementation app
 
 ## Current milestone — P1 shared services and business workflows
 
-Through migration 0033 the controlled-test implementation includes support grants, session revocation, independent lines, reservation cutoffs and local notification processing. Gate A and Gate B are still open. Android tools, staging push, pilot parameters, and historical retention remain unresolved. D127 was subsequently approved by the owner. Historical notes below describe their respective commits.
+Through migration 0036 the controlled-test implementation includes support grants, session revocation, independent lines, reservation cutoffs and local notification processing. Gate A and Gate B are still open. Android tools, staging push, pilot parameters, and historical retention remain unresolved. D127 was subsequently approved by the owner. Historical notes below describe their respective commits.
+
+## H05 amendment declarations
+
+Migration 0036 records ingredients and allergens at checkout and on accepted substitutes. Historical orders keep unknown values. Seller editing, catalog display and a comparison with explicit change labels are wired in Flutter. The API regression changes the catalog after checkout. The widget regression verifies missing information, changed declarations, total recalculation and removal before consent. PostgreSQL 96 passed including the populated upgrade, SQLite 89 passed with seven PostgreSQL skips. Flutter 12 passed, analysis exit 0. Migration drift check clean.
 
 ## PostgreSQL contention
 

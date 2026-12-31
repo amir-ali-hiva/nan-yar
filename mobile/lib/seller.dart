@@ -32,6 +32,7 @@ Future<Json?> collect(
                                     if (v.isEmpty &&
                                         !{
                                           'description',
+                                          'allergens',
                                           'province',
                                           'latitude',
                                           'longitude',
@@ -135,6 +136,7 @@ class ShopControls extends StatelessWidget {
             'name': 'نام نان',
             'price': 'قیمت به تومان',
             'ingredients': 'ترکیبات',
+            'allergens': 'مواد حساسیت‌زا (اختیاری)',
             'description': 'توضیحات',
             if (subsidized) 'units': 'واحد ظرفیت هر نان'
           },

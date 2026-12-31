@@ -1753,6 +1753,27 @@ class WorkflowTests(APITestCase):
         self.assertEqual(slot.used, 0)
         self.assertEqual(Purchase.objects.get().state, "stock_shortfall")
 
+    def test_amendment_uses_checkout_ingredients(self):
+        self.p.ingredients = "wheat"
+        self.p.allergens = "sesame"
+        self.p.save()
+        order = self.post().data
+        self.p.ingredients = "corn"
+        self.p.allergens = ""
+        self.p.save()
+        self.client.force_authenticate(self.owner)
+        order = self.change(order, "accept").data
+        row = self.change(
+            order,
+            "amend",
+            changes=[dict(line=order["items"][0]["line"], keep=1)],
+            reason="loss",
+        )
+        original = row.data["amendment"]["original"][0]
+        self.assertEqual(
+            (original["ingredients"], original["allergens"]), ("wheat", "sesame")
+        )
+
     def test_substitute_requires_consent(self):
         row, batch = self.propose_change()
         result = self.change(row, "accept_change")

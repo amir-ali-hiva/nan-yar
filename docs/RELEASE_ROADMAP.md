@@ -128,9 +128,11 @@ P1.4 PostgreSQL tests cover acceptance versus cancellation both before and after
 
 D90–92 compatible production holds tested for consent, split batches, removal and expiry through migration 0035. Verify user presentation and simultaneous delays.
 
+D90 declaration snapshots and comparison have API and widget coverage. Product photos and device testing remain open.
+
 ## P2 — Release qualification
 
-Synthetic 0021 upgrade passed through 0033 on both database engines. Require a successful hosted restore comparison and a timed staging recovery before closing M09.
+Synthetic 0021 upgrade passed through 0036 on both database engines. Require a successful hosted restore comparison and a timed staging recovery before closing M09.
 
 | Gate | Required evidence |
 |---|---|

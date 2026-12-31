@@ -611,6 +611,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             'کیفیت محصول • ${quality["average"] == null ? "امتیاز ناکافی" : fa(quality["average"])} • ${fa(quality["count"])} رأی'),
       if (p["description"] != '') Text(p["description"]),
       if (p["ingredients"] != '') Text(p["ingredients"]),
+      if ((p['allergens'] ?? '').isNotEmpty)
+        Text('مواد حساسیت‌زا • ${p["allergens"]}'),
       Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
         Text(money(p['price'])),
         if (market)

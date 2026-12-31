@@ -406,6 +406,8 @@ def checkout(user, data):
             purchase=item,
             product=product,
             bread_type=product.bread_type,
+            ingredients=product.ingredients,
+            allergens=product.allergens,
             price=product.price,
             name=product.name,
             units=product.units,
