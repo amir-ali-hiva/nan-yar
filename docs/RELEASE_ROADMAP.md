@@ -134,9 +134,11 @@ M05 proximity sorting has a local test. Confirm mapped discovery separately with
 
 D79 response ranges passed boundary and existing commitment tests.
 
+D81–85 preparation overrides and bounded window previews now exercise mixed ready and made-to-order items. Measure preview latency and contention under approved peak traffic.
+
 ## P2 — Release qualification
 
-Synthetic 0021 upgrade passed through 0036 on both database engines. Require a successful hosted restore comparison and a timed staging recovery before closing M09.
+Synthetic 0021 upgrade passed through 0038 on both database engines. Require a successful hosted restore comparison and a timed staging recovery before closing M09.
 
 | Gate | Required evidence |
 |---|---|

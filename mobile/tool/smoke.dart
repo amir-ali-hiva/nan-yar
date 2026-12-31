@@ -24,6 +24,17 @@ Future<void> main() async {
     final product = shop['products'].first;
     await buyer.call('cart', {'product': product['id'], 'quantity': 1}, 'PUT');
     check((await buyer.call('cart')).length == 1);
+    final options = await buyer.call('quote/options', {
+      'business': shop['id'],
+      'slots': [0],
+      'total': product['price'],
+      'items': [
+        {'quantity': 1, 'product': product['id']}
+      ]
+    });
+    check(options.length == 1 && options.first['slot'] == 0);
+    check(options.first['total'] == product['price']);
+    check((await buyer.call('cart')).length == 1);
     final order = await buyer.call('purchases', {
       'business': shop['id'],
       'request_id': const Uuid().v4(),

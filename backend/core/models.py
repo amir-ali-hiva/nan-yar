@@ -5,6 +5,12 @@ from django.db.models import F, Q
 
 
 class BookingPolicy(m.Model):
+    buffer_min = m.PositiveSmallIntegerField(default=0)
+    buffer_max = m.PositiveSmallIntegerField(default=1440)
+
+    def buffer_for(self, shop):
+        return min(self.buffer_max, max(self.buffer_min, shop.buffer_minutes))
+
     home_response_min = m.PositiveSmallIntegerField(default=10)
     home_response_max = m.PositiveSmallIntegerField(default=30)
     bakery_response_min = m.PositiveSmallIntegerField(default=5)
@@ -13,6 +19,10 @@ class BookingPolicy(m.Model):
     class Meta:
         constraints = [
             m.CheckConstraint(
+                condition=Q(buffer_max__gte=F("buffer_min"), buffer_max__lte=1440),
+                name="allowed_buffer_range",
+            ),
+            m.CheckConstraint(
                 condition=Q(
                     home_response_min__gte=1,
                     home_response_max__gte=F("home_response_min"),
@@ -20,7 +30,7 @@ class BookingPolicy(m.Model):
                     bakery_response_max__gte=F("bakery_response_min"),
                 ),
                 name="positive_response_ranges",
-            )
+            ),
         ]
 
     def response_bounds(self, kind):

@@ -6,7 +6,13 @@ Baseline [audit](AUDIT.md) and [roadmap](RELEASE_ROADMAP.md). Implementation app
 
 The [re-audit](RELEASE_REVIEW.md) covers all 24 findings. Next inputs are approved pilot configuration, evidence access and retention rules, Android build and test devices, and staging provider availability. Continue using synthetic data only.
 
-Through migration 0037 the controlled-test implementation includes support grants, session revocation, independent lines, reservation cutoffs and local notification processing. Gate A and Gate B are still open. Android tools, staging push, pilot parameters, and historical retention remain unresolved. D127 was subsequently approved by the owner. Historical notes below describe their respective commits.
+Through migration 0038 the controlled-test implementation includes support grants, session revocation, independent lines, reservation cutoffs and local notification processing. Gate A and Gate B are still open. Android tools, staging push, pilot parameters, and historical retention remain unresolved. D127 was subsequently approved by the owner. Historical notes below describe their respective commits.
+
+## D81–85 preparation and window qualification
+
+Migration 0038 adds administrator-defined buffer bounds. Existing preferences are clamped for new schedules. Sellers can set fixed or batch-based preparation for ready goods. Flutter requests pages of feasible options before confirmation. Mixed-basket tests exclude a short shift and a stale batch, deduplicate a feasible option, check rollback, and submit the selected schedule. The additional live Dart HTTP check on SQLite verifies the cart survives preview.
+
+31 December verification passed 99 tests on PostgreSQL 17 and 92 on SQLite with seven PostgreSQL-only skips. Populated migration from 0021 through 0038 passed and no migration drift was detected. Flutter passed 13 tests and Dart reported no issues. Both Android builds stopped before compilation with no Android SDK. A release attempt used a non-routable test API URL and no distribution credentials. Real devices, provider trials, recovery and load tests remain blocked.
 
 ## H03 and D79 seller response limits
 

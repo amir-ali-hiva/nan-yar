@@ -404,36 +404,70 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final needsWork = shop['products'].any((p) =>
           p['made_to_order'] == true &&
           items.any((i) => i['product'] == p['id']));
-      final options = (shop['production'] as List? ?? [])
-          .where((o) => !needsWork || o['remaining'] > 0);
-      if (needsWork || options.isNotEmpty) {
-        if (options.isEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('زمان تولید قابل انتخاب نیست')));
-          return;
-        }
-        final slot = await showDialog<int>(
-            context: context,
-            builder: (c) => SimpleDialog(
-                    title: const Text('زمان دریافت پیش‌سفارش'),
-                    children: [
-                      if (!needsWork)
-                        SimpleDialogOption(
-                            onPressed: () => Navigator.pop(c, 0),
-                            child: const Text('اولین زمان ممکن در ساعات کاری')),
-                      for (final option in options)
-                        SimpleDialogOption(
-                            onPressed: () => Navigator.pop(c, option['id']),
-                            child: Text(
-                                '${when(option["end"])} • ظرفیت ${fa(option["remaining"])}'))
-                    ]));
-        if (slot == null) return;
-        if (slot > 0) payload['production_slot'] = slot;
+      final slotsToCheck = <int>[
+        if (!needsWork) 0,
+        for (final option in shop['production'] ?? [])
+          if (!needsWork || option['remaining'] > 0) option['id']
+      ];
+      if (slotsToCheck.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('زمان تولید قابل انتخاب نیست')));
+        return;
       }
       bool confirmed = false;
       await run(() async {
-        final quote = await api.call('quote', payload);
-        if (!mounted) return;
+        Json quote;
+        if (slotsToCheck.length == 1 && slotsToCheck.first == 0) {
+          quote = await api.call('quote', payload);
+        } else {
+          int offset = 0;
+          while (true) {
+            final page = slotsToCheck.skip(offset).take(5).toList();
+            final results = await api
+                .call('quote/options', {...payload, 'slots': page}) as List;
+            if (!mounted || hidden || reload || accessPending) return;
+            final next = offset + page.length < slotsToCheck.length;
+            final selection = await showDialog<int>(
+                context: context,
+                builder: (c) => SimpleDialog(
+                        title: const Text('زمان‌های قابل تحویل'),
+                        children: [
+                          if (results.isEmpty)
+                            const Padding(
+                                padding: EdgeInsets.all(16),
+                                child: Text(
+                                    'بازهٔ مناسب پیدا نشد. موجودی، قیمت و نشانی را بررسی کنید.')),
+                          for (int i = 0; i < results.length; i++)
+                            SimpleDialogOption(
+                                onPressed: () => Navigator.pop(c, i),
+                                child: Text(when(results[i]['promised_at']))),
+                          if (offset > 0)
+                            SimpleDialogOption(
+                                onPressed: () => Navigator.pop(c, -1),
+                                child: const Text('زمان‌های قبلی')),
+                          if (next)
+                            SimpleDialogOption(
+                                onPressed: () => Navigator.pop(c, -2),
+                                child: const Text('زمان‌های بعدی')),
+                          SimpleDialogOption(
+                              onPressed: () => Navigator.pop(c),
+                              child: const Text('بازگشت')),
+                        ]));
+            if (selection == null ||
+                !mounted ||
+                hidden ||
+                reload ||
+                accessPending) return;
+            if (selection < 0) {
+              offset += selection == -1 ? -5 : 5;
+              continue;
+            }
+            quote = results[selection];
+            if (quote['slot'] != 0) payload['production_slot'] = quote['slot'];
+            break;
+          }
+        }
+        if (!mounted || hidden || reload || accessPending) return;
         if (payload['production_slot'] != null)
           payload['expected_start'] = quote['free_until'];
         confirmed = await showDialog<bool>(
@@ -578,7 +612,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     const SizedBox(height: 10),
                     if (market && shop['response_minutes'] != null)
                       Text(
-                          'حداکثر انتظار پاسخ و مهلت لغو آزاد از ثبت سفارش: ${fa(shop["response_minutes"])} دقیقه'),
+                          'مهلت پاسخ در ساعات کاری • ${fa(shop["response_minutes"])} دقیقه'),
                     Text('پرداخت حضوری • ${money(total)}'),
                     const SizedBox(height: 8),
                     FilledButton(

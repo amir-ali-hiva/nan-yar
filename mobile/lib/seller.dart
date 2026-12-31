@@ -481,10 +481,11 @@ class ShopControls extends StatelessWidget {
         TextButton(
             onPressed: () async {
               final bounds = shop['response_bounds'];
+              final buffer = shop['buffer_bounds'];
               final fields = {
                 'minimum': 'حداقل مبلغ کالا به تومان',
                 'prepare_minutes': 'زمان آماده‌سازی به دقیقه',
-                'buffer_minutes': 'حاشیه زمانی',
+                'buffer_minutes': 'حاشیه زمانی از ${buffer[0]} تا ${buffer[1]}',
                 'response_minutes': 'مهلت پاسخ از ${bounds[0]} تا ${bounds[1]}'
               };
               final form = await collect(
@@ -564,6 +565,29 @@ class ShopControls extends StatelessWidget {
             subtitle:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(money(p['price'])),
+              if (!subsidized && p['made_to_order'] != true)
+                TextButton(
+                    onPressed: () async {
+                      const fields = {
+                        'prepare_minutes': 'زمان اولین دسته به دقیقه',
+                        'batch_size': 'تعداد در هر دسته',
+                        'extra_minutes': 'زمان هر دسته بعدی (ثابت: صفر)'
+                      };
+                      final form = await collect(
+                          context, 'آماده‌سازی موجودی آماده', fields,
+                          numeric: fields.keys.toSet(),
+                          initial: {
+                            'prepare_minutes': p['first_minutes'] ??
+                                shop['fulfillment']['prepare_minutes'],
+                            'batch_size': p['batch_size'] ?? 1,
+                            'extra_minutes': p['extra_minutes'] ?? 0
+                          });
+                      if (form != null) {
+                        form['first_minutes'] = form.remove('prepare_minutes');
+                        await submit('products', {'id': p['id'], ...form});
+                      }
+                    },
+                    child: const Text('زمان آماده‌سازی این نان')),
               if (!subsidized && shop['fulfillment']['preorder'])
                 TextButton(
                     onPressed: () => recipe(p),

@@ -156,6 +156,8 @@ class Operations(APITestCase):
         browser.post(
             url + "bookingpolicy/add/",
             dict(
+                buffer_min=0,
+                buffer_max=1440,
                 home_response_min=10,
                 home_response_max=30,
                 bakery_response_min=5,

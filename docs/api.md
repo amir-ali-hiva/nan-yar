@@ -101,3 +101,7 @@ The `amend` action can propose a made-to-order substitute for a batch line when 
 Amendment original ingredients and allergens reflect checkout as of 0036. Null means unavailable on legacy lines. Blank means no declaration was supplied. Neither implies absence of allergens.
 
 The seller dashboard includes response_bounds as inclusive minimum and maximum minutes. Fulfillment and catalog response_minutes use the effective current value. Existing order deadlines are frozen.
+
+### Feasible handover options
+
+Authenticated POST `quote/options` accepts business, items, total, optional address and an array named slots containing one to five production slot IDs. Zero selects immediate preparation. Do not pass production_slot, expected_start, entitlement or window. The response lists unique feasible options in requested order, each with slot, deadline, free_until, promised_at and total. Conflicts and unavailable candidates are omitted. An empty list grants no availability. Each preview rolls back checkout writes. Final submission revalidates everything and may fail if demand or terms change. For scheduled options, submit the selected production_slot and expected_start equal to free_until. Seller dashboards expose buffer_bounds in minutes.

@@ -1390,9 +1390,104 @@ class WorkflowTests(APITestCase):
             self.change(update, "delay_cancel", reason="Late").status_code, 409
         )
 
-    def test_response_range_changes_only_future_promises(self):
-        from .models import BookingPolicy
+    def test_feasible_handover_choices_do_not_reserve(self):
+        from .models import ProductionSlot, Work
+
+        self.shop.preorder = True
+        self.shop.save()
+        self.batch.fresh_until = self.now + timedelta(minutes=100)
+        self.batch.save()
+        options = []
+        for start, end in [(0, 15), (15, 90), (90, 140)]:
+            options.append(
+                ProductionSlot.objects.create(
+                    business=self.shop,
+                    start=self.now + timedelta(minutes=start),
+                    end=self.now + timedelta(minutes=end),
+                    capacity=4,
+                ).pk
+            )
+        made = Product.objects.create(
+            name="oven",
+            business=self.shop,
+            price=5,
+            first_minutes=20,
+            fresh_minutes=45,
+            made_to_order=True,
+        )
+        self.data["items"].append(dict(product=made.pk, quantity=1))
+        self.data["total"] = 35
+        path = "/api/v1/quote/options"
+        result = self.client.post(
+            path, dict(self.data, slots=options + [options[1]]), format="json"
+        )
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual([v["slot"] for v in result.data], [options[1]])
+        self.assertFalse(Purchase.objects.exists())
+        self.assertFalse(Work.objects.exists())
+        self.assertFalse(ProductionSlot.objects.filter(used__gt=0).exists())
+        self.batch.refresh_from_db()
+        self.assertEqual(self.batch.available, 5)
+        self.assertEqual(
+            self.client.post(
+                path, dict(self.data, slots=options * 2), format="json"
+            ).status_code,
+            400,
+        )
+        self.data.update(
+            production_slot=options[1],
+            expected_start=result.data[0]["free_until"].isoformat(),
+        )
+        self.assertEqual(self.post().status_code, 201)
+        self.assertEqual(Work.objects.count(), 1)
+
+    def test_buffer_bounds_and_ready_preparation(self):
         from django.core.exceptions import ValidationError
+
+        from .models import BookingPolicy, ProductionSlot
+
+        policy = BookingPolicy(buffer_min=20, buffer_max=18)
+        with self.assertRaises(ValidationError):
+            policy.full_clean()
+        policy.buffer_max = 25
+        policy.save()
+        self.client.force_authenticate(self.owner)
+        data = self.client.get("/api/v1/seller").data[0]["fulfillment"]
+        self.assertEqual(data["buffer_minutes"], 20)
+        path = f"/api/v1/seller/{self.shop.pk}/"
+        data["preorder"] = True
+        self.assertEqual(
+            self.client.post(
+                path + "fulfillment", dict(data, buffer_minutes=26), format="json"
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post(path + "fulfillment", data, format="json").status_code, 200
+        )
+        self.assertEqual(
+            self.client.post(
+                path + "products",
+                dict(id=self.p.pk, first_minutes=7, batch_size=2, extra_minutes=3),
+                format="json",
+            ).status_code,
+            200,
+        )
+        slot = ProductionSlot.objects.create(
+            business=self.shop,
+            start=self.now,
+            end=self.now + timedelta(minutes=80),
+            capacity=3,
+        )
+        self.client.force_authenticate(self.customer)
+        self.data["production_slot"] = slot.pk
+        quote = self.client.post("/api/v1/quote", self.data, format="json")
+        self.assertEqual(quote.data["free_until"], slot.end - timedelta(minutes=30))
+
+    def test_response_range_changes_only_future_promises(self):
+        from django.core.exceptions import ValidationError
+
+        from .models import BookingPolicy
 
         original = self.post().data
         order = Purchase.objects.get(pk=original["id"])

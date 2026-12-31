@@ -51,7 +51,7 @@ Use synthetic accounts only. The outgoing owner requests a fresh code from the t
 
 ### Marketplace production
 
-Set fulfillment timing, enable pre-orders and add a production interval. On a product, configure the resource name, initial duration, batch size, additional minutes and freshness. A fixed duration uses zero additional minutes. Orders using that product require an interval. Review the quote before placing the order. The seller accepts, starts and finishes each scheduled job, then marks the order ready. Reuse a resource name for products sharing the same equipment. Production intervals also define opening hours once configured.
+Set fulfillment timing, enable pre-orders and add a production interval. On a product, configure the resource name, initial duration, batch size, additional minutes and freshness. A fixed duration uses zero additional minutes. Orders using that product require an interval. Review the quote before placing the order. The seller accepts, starts and finishes each scheduled job, then marks the order ready. Reuse a resource name for products sharing the same equipment. Production intervals also define opening hours once configured. For ready goods, configure preparation per product if the shop default is unsuitable. A zero additional time keeps preparation fixed. An administrator can set home and bakery response ranges and safety buffer bounds in the booking policy. The seller editor shows the permitted ranges. The customer selects from server-checked handover times, up to five candidates per request. Previewing times does not hold stock or production capacity.
 
 ### Scheduled capacity
 

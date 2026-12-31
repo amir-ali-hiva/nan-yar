@@ -592,6 +592,55 @@ class Cart(APIView):
         return Response({"quantity": n})
 
 
+class QuoteOptions(APIView):
+    """Preview a bounded page of candidate windows using checkout validation."""
+
+    def post(self, request):
+        from uuid import uuid4
+
+        from django.db import transaction
+        from django.http import Http404
+
+        from .workflow import Conflict
+
+        if not isinstance(request.data, dict):
+            raise s.ValidationError("درخواست نامعتبر است")
+        ids = s.ListField(
+            child=s.IntegerField(min_value=0, max_value=2**63 - 1),
+            min_length=1,
+            max_length=5,
+        ).run_validation(request.data.get("slots"))
+        data = CheckoutInput(data={**request.data, "request_id": uuid4()})
+        data.is_valid(raise_exception=True)
+        base = data.validated_data
+        if any(
+            k in base
+            for k in ("production_slot", "window", "entitlement", "expected_start")
+        ):
+            raise s.ValidationError("درخواست بازه نامعتبر است")
+        result = []
+        for key in dict.fromkeys(ids):
+            candidate = dict(base)
+            if key:
+                candidate["production_slot"] = key
+            try:
+                with transaction.atomic():
+                    item = checkout(request.user, candidate)
+                    result.append(
+                        dict(
+                            slot=key,
+                            deadline=item.deadline,
+                            free_until=item.original_cutoff,
+                            promised_at=item.promised_at,
+                            total=item.total,
+                        )
+                    )
+                    transaction.set_rollback(True)
+            except (Conflict, Http404):
+                continue
+        return Response(result)
+
+
 class Quote(APIView):
     def post(self, request):
         from uuid import uuid4
@@ -724,10 +773,13 @@ class Dashboard(APIView):
                     )
                     if m.role == "owner" and m.business.kind == "home"
                     else None,
+                    buffer_bounds=[policy.buffer_min, policy.buffer_max],
                     response_bounds=policy.response_bounds(m.business.kind),
                     fulfillment={
                         key: policy.response_for(m.business)
                         if key == "response_minutes"
+                        else policy.buffer_for(m.business)
+                        if key == "buffer_minutes"
                         else getattr(m.business, key)
                         for key in (
                             "minimum",

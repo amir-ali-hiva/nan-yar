@@ -259,10 +259,11 @@ class Manage(APIView):
             shop.prepare_minutes = s.IntegerField(
                 min_value=0, max_value=1440
             ).run_validation(request.data.get("prepare_minutes"))
+            policy = BookingPolicy.current()
             shop.buffer_minutes = s.IntegerField(
-                min_value=0, max_value=1440
+                min_value=policy.buffer_min, max_value=policy.buffer_max
             ).run_validation(request.data.get("buffer_minutes"))
-            low, high = BookingPolicy.current().response_bounds(shop.kind)
+            low, high = policy.response_bounds(shop.kind)
             shop.response_minutes = s.IntegerField(
                 min_value=low, max_value=high
             ).run_validation(request.data.get("response_minutes"))

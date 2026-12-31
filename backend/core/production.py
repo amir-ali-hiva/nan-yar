@@ -51,8 +51,9 @@ def schedule(shop, products, amounts, slot_id, transport, now):
         not scheduled or serving or (shop.preorder and slot_id and opening),
         "فروشگاه در حال حاضر بسته است",
     )
+    policy = BookingPolicy.current()
     deadline = (opening.start if scheduled and not serving else now) + timedelta(
-        minutes=BookingPolicy.current().response_for(shop)
+        minutes=policy.response_for(shop)
     )
     if not slot_id:
         require(not made, "زمان تولید را انتخاب کنید")
@@ -72,7 +73,7 @@ def schedule(shop, products, amounts, slot_id, transport, now):
     )
     total = sum(amounts[p.pk] for p in made)
     require(slot.capacity - slot.used >= total, "ظرفیت تولید کافی نیست")
-    latest = slot.end - timedelta(minutes=shop.buffer_minutes + transport)
+    latest = slot.end - timedelta(minutes=policy.buffer_for(shop) + transport)
     ready = [p for p in products if not p.made_to_order]
     starts = []
     if ready:
