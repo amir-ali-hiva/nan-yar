@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'checkout.dart';
 import 'capacity.dart';
+import 'nearby.dart';
 import 'amendment.dart';
 import 'api.dart';
 import 'ui.dart';
@@ -167,6 +168,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         await api.call('staff', {'action': action, 'id': id, ...fields});
         await load();
       });
+  int? nearId;
+  Json? get origin => nearId == null
+      ? null
+      : addresses.where((a) => a['id'] == nearId).firstOrNull;
   String? sortBy;
   bool cartsOnly = false;
   bool busy = false, market = false;
@@ -219,6 +224,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               uncertain = null;
             }
             revision = null;
+            nearId = null;
             accessPending = false;
             staff = null;
             profile = null;
@@ -251,6 +257,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         counts[line['product_id']] = line['quantity'];
       }
       addresses = (await api.call('addresses') as List).cast<Json>();
+      if (origin == null) nearId = null;
       history = (await api.call('purchases') as List).cast<Json>();
       businesses = (await api.call('seller') as List).cast<Json>();
       staff = await api.call('staff');
@@ -499,6 +506,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       style: Theme.of(context).textTheme.titleLarge),
                   Text(
                       '${shop["city"]}  ·  ${shop["area"]}  ·  ${shop["kind"] == "home" ? "خانگی" : market ? "آزاد" : "دولتی"}'),
+                  if (origin case final Json address)
+                    if (publicDistance(shop, address) case final double km)
+                      Text(
+                          'فاصلهٔ مستقیم • ${fa(km.toStringAsFixed(2))} کیلومتر')
+                    else if (locality(shop, address) < 2)
+                      Text(locality(shop, address) == 0
+                          ? 'در همین محله'
+                          : 'در همین شهر'),
                   if ((shop['public_address'] ?? '').isNotEmpty)
                     Text(shop['public_address']),
                   if ((shop['public_point'] ?? []).isNotEmpty)
@@ -1237,7 +1252,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 for (final p in s['products']) p['name']
               ].join(' ').contains(market && cartsOnly ? '' : query.trim()))
           .toList();
-      if (sortBy != null) {
+      final selected = origin;
+      if (selected != null) {
+        results.sort((a, b) => compareNearby(a, b, selected));
+      } else if (sortBy != null) {
         num score(Json shop) => shop['ratings']?[sortBy]?['average'] ?? -1;
         results.sort((a, b) {
           final diff = score(b).compareTo(score(a));
@@ -1257,19 +1275,27 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         Row(children: [
           PopupMenuButton<String>(
               tooltip: 'مرتب‌سازی',
-              initialValue: sortBy ?? 'name',
-              onSelected: (v) =>
-                  setState(() => sortBy = v == 'name' ? null : v),
+              initialValue:
+                  selected == null ? sortBy ?? 'name' : 'near-$nearId',
+              onSelected: (v) => setState(() {
+                    nearId = v.startsWith('near-')
+                        ? int.parse(v.substring(5))
+                        : null;
+                    sortBy = nearId != null || v == 'name' ? null : v;
+                  }),
               itemBuilder: (c) => [
                     for (final entry in {
                       'name': 'نام',
+                      for (final a in addresses)
+                        'near-${a["id"]}':
+                            'نزدیک به ${a["city"]} • ${a["area"]} • ${a["details"]}',
                       'quality': 'کیفیت نان',
                       'service': 'خدمات فروشنده'
                     }.entries)
                       PopupMenuItem(value: entry.key, child: Text(entry.value))
                   ],
               icon: Icon(Icons.sort,
-                  color: sortBy == null
+                  color: sortBy == null && selected == null
                       ? null
                       : Theme.of(context).colorScheme.primary)),
           if (market)
@@ -1279,6 +1305,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     selected: cartsOnly,
                     onSelected: (v) => setState(() => cartsOnly = v)))
         ]),
+        if (selected != null)
+          Text(
+              'نزدیک به ${selected["area"]} • ابتدا فاصلهٔ مستقیم تا موقعیت‌های عمومی، سپس محله و شهر مشترک'),
         if (!market || !cartsOnly)
           TextFormField(
               initialValue: query,
